@@ -16,15 +16,16 @@ package:
     nix build .#zigdoc --print-build-logs
     PATH="$(dirname "$(command -v zig)"):$PATH" ./result/bin/zigdoc std.ArrayList > /dev/null
 
-[doc("Regenerate build.zig.zon.nix, the package's Zig dependencies, after a dependency bump")]
+[doc("Regenerate build.zig.zon.nix, the package's Zig dependencies, after a dependency bump. --17 keeps it on the toolchain this repo pins")]
 [group("build")]
 zon2nix:
-    zon2nix --nix=build.zig.zon.nix build.zig.zon
+    zon2nix --17 --nix=build.zig.zon.nix build.zig.zon
+    nix fmt build.zig.zon.nix
 
 [doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
 lint:
-    ziglint
+    ziglint-0-17
     zig fmt --check src build.zig build_reference.zig
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md .github scripts

@@ -1,5 +1,4 @@
 const std = @import("std");
-const ziglint = @import("ziglint");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -50,10 +49,7 @@ pub fn build(b: *std.Build) void {
     const run_cmd = b.addRunArtifact(exe);
     run_step.dependOn(&run_cmd.step);
     run_cmd.step.dependOn(b.getInstallStep());
-
-    if (b.args) |args| {
-        run_cmd.addArgs(args);
-    }
+    run_cmd.addPassthruArgs();
 
     const exe_tests = b.addTest(.{
         .root_module = b.createModule(.{
@@ -70,18 +66,9 @@ pub fn build(b: *std.Build) void {
 
     const fmt_step = b.step("fmt", "Check code formatting");
     const fmt_check = b.addFmt(.{
-        .paths = &.{ "src", "build.zig", "build.zig.zon", "build_reference.zig" },
+        .paths = b.pathList(&.{ "src", "build.zig", "build.zig.zon", "build_reference.zig" }),
         .check = true,
     });
     fmt_step.dependOn(&fmt_check.step);
     test_step.dependOn(fmt_step);
-
-    const lint_step = b.step("lint", "Run ziglint");
-    const ziglint_dep = b.dependency("ziglint", .{ .optimize = .ReleaseFast });
-    lint_step.dependOn(ziglint.addLint(
-        b,
-        ziglint_dep,
-        &.{ b.path("src"), b.path("build.zig"), b.path("build_reference.zig") },
-    ));
-    test_step.dependOn(lint_step);
 }

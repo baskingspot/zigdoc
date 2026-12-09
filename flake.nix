@@ -22,7 +22,7 @@
       imports = with inputs.baskingspot.flakeModules; [
         base
         docs
-        zig."0.16"
+        zig."0.17"
       ];
 
       perSystem =
@@ -42,11 +42,14 @@
             inputsFrom = [
               config.devShells.base
               config.devShells.docs
-              config.devShells."zig-0-16"
+              config.devShells."zig-0-17"
             ];
 
             packages = [
               inputs.zon2nix.packages.${system}.zon2nix
+              # Lint against the 0.17 std, the one this repo supports, so a
+              # deprecation from a newer std cannot fire.
+              config.packages."ziglint-0-17"
             ];
           };
         };
