@@ -139,7 +139,8 @@ works anywhere.
 
 `zigdoc @init` writes a Zig 0.17 project in the current directory: `build.zig`,
 `build.zig.zon`, `src/main.zig`, `.gitignore`, and an `AGENTS.md` that states
-the project's conventions, its lint step, and how to look up an API with zigdoc.
+the project's conventions, how to look up an API with zigdoc, and where the
+org's libraries and skills are indexed.
 
 ```sh
 mkdir my-project && cd my-project
