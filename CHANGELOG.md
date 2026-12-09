@@ -5,6 +5,28 @@ Changes a user of zigdoc notices, newest first, in the
 
 ## [Unreleased]
 
+zigdoc runs on Zig 0.17, and reads a project's modules there again. Zig 0.17 removed the build runner override zigdoc used on older versions, so 0.17 reads the configuration the compiler writes instead, which is what the compiler provides for tools now.
+
+### Added
+
+- Zig 0.17 support, for the toolchain and for the projects it reads. A module symbol resolves on 0.17, and so does a dependency's symbol.
+- A module that imports the standard library reads it, so a field typed `std.mem.Allocator` resolves instead of stopping the walk.
+
+### Changed
+
+- zigdoc is built with Zig 0.17, and `zigdoc @init` writes a Zig 0.17 project.
+- ziglint is a tool in the development shell rather than a build dependency, the way every other repo in the org runs it.
+
+### Fixed
+
+- `zigdoc stdx.buffer.Array` looked for the standard library, because `stdx` starts with the same three letters as `std`.
+- A symbol lookup could crash while reading an alias whose module was loaded during the lookup.
+- The symbol resolution tests ran nowhere. They run in `zig build test` again.
+
+### Removed
+
+- A module whose root source file a build step generates resolves on Zig 0.14 to 0.16 only. The 0.17 configuration names the step, not the file it produces.
+
 ## [0.6.0] - 2026-11-24
 
 zigdoc moves to the baskingspot org, and the releases with it: a zip for Windows, a Homebrew cask, and an attestation on every archive. The command works as it did, apart from one module lookup fix.

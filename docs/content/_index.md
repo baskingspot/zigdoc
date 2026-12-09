@@ -12,7 +12,7 @@ so a dependency is documented the same way.
 
 - [Symbols](#symbols): one symbol at a time, with its doc comment, signature, and members. `zigdoc std.mem.Allocator` prints all four.
 - [Modules from your build](#modules-from-your-build): `zigdoc vaxis.Window` reads the modules that your `build.zig` declares, and `--dump-imports` prints them as JSON.
-- [Starting a project](#starting-a-project): `zigdoc @init` writes a Zig 0.16 project with an `AGENTS.md` that tells a coding agent how to work in it.
+- [Starting a project](#starting-a-project): `zigdoc @init` writes a Zig 0.17 project with an `AGENTS.md` that tells a coding agent how to work in it.
 - [Limits](#limits): one standard library, the modules the build declares, and no quiet run.
 
 The [command reference](reference/) lists every option and command, as
@@ -23,7 +23,7 @@ The [command reference](reference/) lists every option and command, as
 ## Install
 
 zigdoc runs `zig` to find the standard library, so `zig` must be on `PATH`. It
-reads projects on Zig 0.14, 0.15, and 0.16, and stops with
+reads projects on Zig 0.14 through 0.17, and stops with
 `error.UnsupportedZigVersion` on any other version.
 
 With Homebrew, on macOS or Linux:
@@ -89,8 +89,9 @@ zigdoc vaxis.Window
 ```
 
 The first name is the module that `build.zig` declares, and it resolves the same
-way the compiler resolves it. A module whose root file a build step generates
-works too: zigdoc runs the step before it reads the module.
+way the compiler resolves it. On Zig 0.14 to 0.16 zigdoc runs a build runner of
+its own; on 0.17 it reads the configuration the compiler serializes, which is
+the compiler's own replacement for that runner.
 
 # Symbols
 
@@ -136,7 +137,7 @@ works anywhere.
 
 # Starting a project
 
-`zigdoc @init` writes a Zig 0.16 project in the current directory: `build.zig`,
+`zigdoc @init` writes a Zig 0.17 project in the current directory: `build.zig`,
 `build.zig.zon`, `src/main.zig`, `.gitignore`, and an `AGENTS.md` that states
 the project's conventions, its lint step, and how to look up an API with zigdoc.
 
@@ -147,13 +148,13 @@ zigdoc @init
 
 The `AGENTS.md` is a contract for a coding agent: naming, ownership,
 verification, and file layout. Edit it, since it is the file the agent reads
-first. The `build.zig` that `@init` writes runs ziglint with `zig build test`.
+first. The `build.zig` that `@init` writes runs `zig fmt` from `zig build test`.
 
 # Limits
 
 - zigdoc reads the standard library of the `zig` on `PATH`. `ZIG_LIB_DIR` points it at another lib directory, and no flag does.
 - Only the public declarations that the walk reaches are documented. A file that nothing imports is not in the table.
 - A module that `build.zig` does not declare is invisible, even when a source file imports it. `zigdoc --dump-imports` lists what zigdoc sees.
-- `zigdoc @init` writes a Zig 0.16 project. A project on another version is written by hand.
+- `zigdoc @init` writes a Zig 0.17 project. A project on another version is written by hand.
 - Windows is a shipped target, not a tested shell. The build runner has not been run there.
-- The import trace goes to stderr on every run, which is noise next to the answer you asked for. Issue #7 tracks it.
+- A module whose root source file a build step generates is invisible on Zig 0.17. The build configuration names the step, not the file.
