@@ -13,7 +13,7 @@ so a dependency is documented the same way.
 - [Symbols](#symbols): one symbol at a time, with its doc comment, signature, and members. `zigdoc std.mem.Allocator` prints all four.
 - [Modules from your build](#modules-from-your-build): `zigdoc vaxis.Window` reads the modules that your `build.zig` declares, and `--dump-imports` prints them as JSON.
 - [Starting a project](#starting-a-project): `zigdoc @init` writes a Zig 0.17 project with an `AGENTS.md` that tells a coding agent how to work in it.
-- [Limits](#limits): one standard library, the modules the build declares, and no quiet run.
+- [Limits](#limits): one standard library, the modules the build declares, and a generated module root on 0.17.
 
 The [command reference](reference/) lists every option and command, as
 `zigdoc --help` prints them.
