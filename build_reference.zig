@@ -20,7 +20,7 @@ pub fn main(init: std.process.Init) !void {
     const help_content = try std.Io.Dir.cwd().readFileAlloc(init.io, help_file, allocator, .limited(1024 * 1024));
     defer allocator.free(help_content);
 
-    const reference = try std.fmt.allocPrint(allocator,
+    const reference = try allocator.print(
         \\+++
         \\title = "Command reference"
         \\template = "page.html"
