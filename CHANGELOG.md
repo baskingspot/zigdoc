@@ -5,7 +5,7 @@ Changes a user of zigdoc notices, newest first, in the
 
 ## [Unreleased]
 
-zigdoc runs on Zig 0.17, and reads a project's modules there again. Zig 0.17 removed the build runner override zigdoc used on older versions, so 0.17 reads the configuration the compiler writes instead, which is what the compiler provides for tools now.
+zigdoc runs on Zig 0.17, and reads a project's modules there again. Zig 0.17 removed the build runner zigdoc used on older versions and made the serialized build configuration the way a tool reads a build, so 0.17 reads that instead.
 
 ### Added
 
