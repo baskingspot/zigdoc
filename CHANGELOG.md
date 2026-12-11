@@ -23,7 +23,7 @@ zigdoc runs on Zig 0.17, and reads a project's modules there again. Zig 0.17 rem
 - `zigdoc stdx.buffer.Array` looked for the standard library, because `stdx` starts with the same three letters as `std`.
 - A symbol lookup could crash while reading an alias whose module was loaded during the lookup.
 - The symbol resolution tests ran nowhere. They run in `zig build test` again.
-- A module whose root source file `b.addWriteFiles()` writes resolves on Zig 0.17. That is a fourth answer to #11, not options 1, 2, or 3 as written: it resolves the common case exactly from the bytes the configuration carries, and names the step for the rest.
+- A module whose root source file `b.addWriteFiles()` or `b.addOptions().createModule()` writes resolves on Zig 0.17. That is a fourth answer to #11, not options 1, 2, or 3 as written: it resolves the common case exactly from the bytes the configuration carries, and names the step for the rest.
 
 ## [0.6.0] - 2026-11-24
 

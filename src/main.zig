@@ -224,13 +224,10 @@ fn dumpImports(io: std.Io, arena: *std.heap.ArenaAllocator) !void {
     defer stdout.flush() catch {};
 
     // One object of module names to root paths, whichever version found
-    // them, so a caller does not care which path produced it.
-    try stdout.writeAll("{\n  \"modules\": {\n");
-    for (project.modules, 0..) |module, index| {
-        if (index != 0) try stdout.writeAll(",\n");
-        try stdout.print("    \"{s}\": {{\n      \"root\": \"{s}\"\n    }}", .{ module.name, module.root_path });
-    }
-    try stdout.writeAll("\n  }\n}\n");
+    // them, so a caller does not care which path produced it. A generated
+    // root is marked, and a module only a running step produces is listed
+    // with the step that writes it.
+    try build_configuration.writeJson(stdout, project);
 }
 
 const ZigEnv = struct {
@@ -649,9 +646,9 @@ fn printPendingModule(stdout: anytype, pending: build_configuration.Pending) !vo
     }
     try stdout.writeAll(
         \\Zig 0.17's build configuration records the step, not the path of the file it
-        \\writes, and the file does not exist until the step runs. A module whose root
-        \\`addWriteFiles` writes resolves, because the configuration carries its
-        \\contents; a root a run step produces does not.
+        \\writes. zigdoc reads the configuration and does not run the build, so a root
+        \\the step writes into the configuration (`addWriteFiles`, `addOptions`)
+        \\resolves, and one only a run step can produce is named here.
         \\
     );
 }

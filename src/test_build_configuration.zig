@@ -58,21 +58,48 @@ fn serialize(b: *std.Build, arena: std.mem.Allocator) !Configuration {
 
 /// A module whose root `addWriteFiles` writes: the configuration carries the
 /// file's contents.
-fn addWrittenModule(b: *std.Build, name: []const u8) void {
+fn addWrittenModule(
+    b: *std.Build,
+    exe_name: []const u8,
+    import_name: []const u8,
+    contents: []const u8,
+) *std.Build.Step.WriteFile {
     const write_files = b.addWriteFiles();
-    const root = write_files.add("root.zig", generated_source);
+    const root = write_files.add("root.zig", contents);
+    // An unrelated copy must not hide the embed: the guard rejects only a copy
+    // that lands on the requested file.
+    _ = write_files.addCopyFile(b.path("unrelated.txt"), "unrelated.txt");
     const generated = b.createModule(.{
         .root_source_file = root,
         .target = b.graph.host,
         .optimize = .Debug,
     });
     const exe = b.addExecutable(.{
-        .name = "written",
+        .name = exe_name,
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/main.zig"),
             .target = b.graph.host,
             .optimize = .Debug,
-            .imports = &.{.{ .name = name, .module = generated }},
+            .imports = &.{.{ .name = import_name, .module = generated }},
+        }),
+    });
+    b.installArtifact(exe);
+    return write_files;
+}
+
+/// A module whose root `addOptions` writes: the rendered source is in the
+/// configuration too.
+fn addOptionsModule(b: *std.Build, import_name: []const u8) void {
+    const options = b.addOptions();
+    options.addOption([]const u8, "name", "zigdoc");
+    const generated = options.createModule();
+    const exe = b.addExecutable(.{
+        .name = "options_exe",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/main.zig"),
+            .target = b.graph.host,
+            .optimize = .Debug,
+            .imports = &.{.{ .name = import_name, .module = generated }},
         }),
     });
     b.installArtifact(exe);
@@ -128,15 +155,84 @@ test "a module whose root a WriteFile step writes resolves" {
     const arena = arena_state.allocator();
 
     const b = try createBuild(arena);
-    addWrittenModule(b, "written");
+    const write_files = addWrittenModule(b, "written_exe", "written", generated_source);
 
     const config = try serialize(b, arena);
     const project = try build_configuration.collectFrom(arena, &config, "/fixture");
 
     const module = findModule(project.modules, "written") orelse return error.TestExpectedModule;
-    try testing.expectEqualStrings("<generated>/written/root.zig", module.root_path);
+    const expected_path = try arena.print("<generated>/written/{d}/root.zig", .{
+        @backingInt(write_files.generated_directory),
+    });
+    try testing.expectEqualStrings(expected_path, module.root_path);
+    try testing.expect(module.generated);
     try testing.expectEqualStrings(generated_source, module.contents.?);
     try testing.expectEqual(@as(usize, 0), project.pending.len);
+}
+
+test "a module whose root an Options step writes resolves" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const b = try createBuild(arena);
+    addOptionsModule(b, "build_options");
+
+    const config = try serialize(b, arena);
+    const project = try build_configuration.collectFrom(arena, &config, "/fixture");
+
+    const module = findModule(project.modules, "build_options") orelse return error.TestExpectedModule;
+    try testing.expect(module.generated);
+    try testing.expectEqualStrings("pub const name: []const u8 = \"zigdoc\";\n", module.contents.?);
+    try testing.expect(std.mem.startsWith(u8, module.root_path, "<generated>/build_options/"));
+    try testing.expect(std.mem.endsWith(u8, module.root_path, "/options.zig"));
+    try testing.expectEqual(@as(usize, 0), project.pending.len);
+}
+
+test "two WriteFile roots under one import name stay distinct" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const b = try createBuild(arena);
+    _ = addWrittenModule(b, "first_exe", "shared", "pub const first = 1;\n");
+    _ = addWrittenModule(b, "second_exe", "shared", "pub const second = 2;\n");
+
+    const config = try serialize(b, arena);
+    const project = try build_configuration.collectFrom(arena, &config, "/fixture");
+
+    var paths: [2][]const u8 = undefined;
+    var saw_first = false;
+    var saw_second = false;
+    var count: usize = 0;
+    for (project.modules) |module| {
+        if (!std.mem.eql(u8, module.name, "shared")) continue;
+        if (count < paths.len) paths[count] = module.root_path;
+        count += 1;
+        if (std.mem.eql(u8, module.contents.?, "pub const first = 1;\n")) saw_first = true;
+        if (std.mem.eql(u8, module.contents.?, "pub const second = 2;\n")) saw_second = true;
+    }
+    try testing.expectEqual(@as(usize, 2), count);
+    try testing.expect(saw_first);
+    try testing.expect(saw_second);
+    try testing.expect(!std.mem.eql(u8, paths[0], paths[1]));
+}
+
+test "a copy over a WriteFile root leaves it pending" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const b = try createBuild(arena);
+    const write_files = addWrittenModule(b, "copied_exe", "copied", generated_source);
+    _ = write_files.addCopyFile(b.path("other.zig"), "root.zig");
+
+    const config = try serialize(b, arena);
+    const project = try build_configuration.collectFrom(arena, &config, "/fixture");
+
+    try testing.expect(findModule(project.modules, "copied") == null);
+    const pending = findPending(project.pending, "copied") orelse return error.TestExpectedPending;
+    try testing.expect(pending.step != null);
 }
 
 test "a module whose root a run step writes names the step" {
@@ -154,4 +250,52 @@ test "a module whose root a run step writes names the step" {
     const pending = findPending(project.pending, "run_written") orelse return error.TestExpectedPending;
     try testing.expect(pending.step != null);
     try testing.expect(std.mem.startsWith(u8, pending.step.?, "run exe gen"));
+}
+
+test "--dump-imports marks generated roots and lists pending modules" {
+    const modules = [_]build_configuration.Module{
+        .{ .name = "plain", .root_path = "/project/src/plain.zig" },
+        .{
+            .name = "written",
+            .root_path = "<generated>/written/3/root.zig",
+            .generated = true,
+            .contents = "pub const value = 1;\n",
+        },
+    };
+    const pending = [_]build_configuration.Pending{
+        .{ .name = "plain", .step = "WriteFile plain.zig" },
+        .{ .name = "run_written", .step = "run exe gen (root.zig)" },
+        .{ .name = "unknown", .step = null },
+    };
+    const project: build_configuration.Project = .{ .modules = &modules, .pending = &pending };
+
+    var buf: [4096]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buf);
+    try build_configuration.writeJson(&writer, project);
+
+    const expected =
+        \\{
+        \\  "modules": {
+        \\    "plain": {
+        \\      "root": "/project/src/plain.zig"
+        \\    },
+        \\    "written": {
+        \\      "root": "<generated>/written/3/root.zig",
+        \\      "generated": true
+        \\    },
+        \\    "run_written": {
+        \\      "root": null,
+        \\      "generated": true,
+        \\      "generated_by": "run exe gen (root.zig)"
+        \\    },
+        \\    "unknown": {
+        \\      "root": null,
+        \\      "generated": true,
+        \\      "generated_by": null
+        \\    }
+        \\  }
+        \\}
+        \\
+    ;
+    try testing.expectEqualStrings(expected, writer.buffered());
 }

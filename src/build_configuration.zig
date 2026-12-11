@@ -2,23 +2,29 @@
 //! compiler serializes for `zig build`.
 //!
 //! 0.17 replaced the build runner with that configuration, and a configuration
-//! names a generated file by its step and an index, not by a path. A `WriteFile`
-//! step carries the bytes of its files, so zigdoc reads those without running
-//! the step. Any other generated root exists only once its step runs, which a
-//! tool outside the build cannot ask for; those modules are reported as pending
-//! with the name of the step that owns them.
+//! names a generated file by its step and an index, not by a path. The paths
+//! are reachable without touching the project: `zig build --build-file` with a
+//! wrapper that imports the project's `build.zig` sees
+//! `b.graph.generated_files`, and the `--listen=-` protocol reports the paths
+//! as the steps run. Both run the producing steps and need a file in the
+//! project root. zigdoc takes the other trade: it reads the bytes a step
+//! already writes into the configuration, which needs nothing to run and
+//! leaves nothing behind, and it costs coverage. `WriteFile` and `Options`
+//! roots resolve exactly; a root only a running step can produce is reported
+//! as pending with the name of the step that owns it.
 
 const std = @import("std");
 const log = std.log.scoped(.build_configuration);
 const Configuration = std.Build.Configuration;
 
 /// One module a build declares: the name an `@import` uses, and the path of
-/// its root source file. `contents` is set when the build step that writes the
-/// file carries them in the configuration; `root_path` is then a label for the
-/// generated file rather than a path on disk.
+/// its root source file. `generated` marks a root the build writes itself:
+/// `contents` are then the bytes the configuration carries, and `root_path` is
+/// a label for the file rather than a path on disk.
 pub const Module = struct {
     name: []const u8,
     root_path: []const u8,
+    generated: bool = false,
     contents: ?[]const u8 = null,
 };
 
@@ -156,13 +162,18 @@ fn collectImports(
                 .root_path = path,
             }),
             .generated => |generated| {
-                const root_path = try allocator.print("<generated>/{s}/{s}", .{
+                // The index is the one part of a generated root that stays
+                // unique when two steps write the same name, so it keeps one
+                // module's bytes from standing in for another's.
+                const root_path = try allocator.print("<generated>/{s}/{d}/{s}", .{
                     import_name,
+                    @backingInt(generated.index),
                     generated.sub_path,
                 });
                 try collector.addModule(allocator, .{
                     .name = import_name,
                     .root_path = root_path,
+                    .generated = true,
                     .contents = generated.contents,
                 });
             },
@@ -189,6 +200,7 @@ const Root = union(enum) {
     const Generated = struct {
         contents: []const u8,
         sub_path: []const u8,
+        index: Configuration.GeneratedFileIndex,
     };
 };
 
@@ -218,7 +230,18 @@ fn moduleRoot(
             // configuration's file list says nothing about the result.
             if (generated.flags.up == 0) {
                 if (writeFileSource(config, generated.index, sub_path)) |contents| {
-                    return .{ .generated = .{ .contents = contents, .sub_path = sub_path } };
+                    return .{ .generated = .{
+                        .contents = contents,
+                        .sub_path = sub_path,
+                        .index = generated.index,
+                    } };
+                }
+                if (optionsSource(config, generated.index, sub_path)) |contents| {
+                    return .{ .generated = .{
+                        .contents = contents,
+                        .sub_path = "options.zig",
+                        .index = generated.index,
+                    } };
                 }
             }
             return .{ .pending = generatedFileOwner(config, generated.index) };
@@ -228,10 +251,10 @@ fn moduleRoot(
 }
 
 /// The bytes a `WriteFile` step writes to `sub_path` of its output directory,
-/// straight out of the configuration. A step in `tmp` or `mutate` mode, or one
-/// that copies or walks a directory, can be changed by another step before the
-/// file is read, so its configuration is not the file's contents and nothing is
-/// returned for it.
+/// straight out of the configuration. A step in `tmp` or `mutate` mode can be
+/// changed by another step, so nothing is returned for it. A copy or a walked
+/// directory that lands on `sub_path` replaces or shadows the embed, so that
+/// file is rejected too; anything else the step writes does not touch it.
 fn writeFileSource(
     config: *const Configuration,
     index: Configuration.GeneratedFileIndex,
@@ -239,13 +262,48 @@ fn writeFileSource(
 ) ?[]const u8 {
     const write_file = findWriteFile(config, index) orelse return null;
     if (write_file.flags.mode != .whole_cached) return null;
-    if (write_file.copies.slice.len != 0) return null;
-    if (write_file.directories.slice.len != 0) return null;
+
+    for (write_file.copies.slice) |copy| {
+        if (std.mem.eql(u8, copy.sub_path.slice(config), sub_path)) return null;
+    }
+    for (write_file.directories.slice) |directory| {
+        var directory_path: []const u8 = directory.sub_path.slice(config);
+        while (directory_path.len != 0 and std.Io.Dir.path.isSep(directory_path[directory_path.len - 1])) {
+            directory_path = directory_path[0 .. directory_path.len - 1];
+        }
+        if (directory_path.len == 0) return null;
+        if (!std.mem.startsWith(u8, sub_path, directory_path)) continue;
+        if (sub_path.len == directory_path.len) return null;
+        if (std.Io.Dir.path.isSep(sub_path[directory_path.len])) return null;
+    }
 
     for (write_file.embeds.slice) |embed| {
         if (std.mem.eql(u8, embed.sub_path.slice(config), sub_path)) {
             return embed.contents.slice(config);
         }
+    }
+    return null;
+}
+
+/// The source an `Options` step writes, straight out of the configuration.
+/// `options.zig` is the file's name in the step's output, and the root that
+/// `createModule()` returns names the whole file, so its sub path is empty.
+/// Files, directories, and untracked paths are appended as resolved path
+/// constants that this route does not rebuild, so a step with any of them is
+/// left pending.
+fn optionsSource(
+    config: *const Configuration,
+    index: Configuration.GeneratedFileIndex,
+    sub_path: []const u8,
+) ?[]const u8 {
+    if (sub_path.len != 0) return null;
+    for (config.steps) |*step| {
+        const options = step.extended.cast(config, Configuration.Step.Options) orelse continue;
+        if (options.generated_file != index) continue;
+        if (options.files.slice.len != 0) return null;
+        if (options.directories.slice.len != 0) return null;
+        if (options.untracked_paths.slice.len != 0) return null;
+        return options.contents.slice(config);
     }
     return null;
 }
@@ -306,6 +364,69 @@ fn generatedFileOwner(config: *const Configuration, index: Configuration.Generat
         }
     }
     return null;
+}
+
+/// The module table as JSON. A generated root is marked, and a module whose
+/// root only a running step produces is listed with a null root and the step
+/// that writes it, so the dump and a symbol lookup name the same modules.
+pub fn writeJson(writer: anytype, project: Project) !void {
+    try writer.writeAll("{\n  \"modules\": {\n");
+    var first = true;
+    for (project.modules) |module| {
+        if (!first) try writer.writeAll(",\n");
+        first = false;
+        try writer.writeAll("    ");
+        try writeJsonString(writer, module.name);
+        try writer.writeAll(": {\n      \"root\": ");
+        try writeJsonString(writer, module.root_path);
+        if (module.generated) try writer.writeAll(",\n      \"generated\": true");
+        try writer.writeAll("\n    }");
+    }
+    for (project.pending) |pending| {
+        if (hasModule(project.modules, pending.name)) continue;
+        if (!first) try writer.writeAll(",\n");
+        first = false;
+        try writer.writeAll("    ");
+        try writeJsonString(writer, pending.name);
+        try writer.writeAll(
+            ": {\n      \"root\": null,\n      \"generated\": true,\n      \"generated_by\": ",
+        );
+        if (pending.step) |step_name| {
+            try writeJsonString(writer, step_name);
+        } else {
+            try writer.writeAll("null");
+        }
+        try writer.writeAll("\n    }");
+    }
+    try writer.writeAll("\n  }\n}\n");
+}
+
+fn hasModule(modules: []const Module, name: []const u8) bool {
+    for (modules) |module| {
+        if (std.mem.eql(u8, module.name, name)) return true;
+    }
+    return false;
+}
+
+fn writeJsonString(writer: anytype, value: []const u8) !void {
+    try writer.writeByte('"');
+    for (value) |byte| {
+        switch (byte) {
+            '"' => try writer.writeAll("\\\""),
+            '\\' => try writer.writeAll("\\\\"),
+            '\n' => try writer.writeAll("\\n"),
+            '\r' => try writer.writeAll("\\r"),
+            '\t' => try writer.writeAll("\\t"),
+            else => {
+                if (byte < 0x20) {
+                    try writer.print("\\u{x:0>4}", .{byte});
+                } else {
+                    try writer.writeByte(byte);
+                }
+            },
+        }
+    }
+    try writer.writeByte('"');
 }
 
 fn childExitedSuccessfully(term: std.process.Child.Term) bool {
