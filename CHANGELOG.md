@@ -17,6 +17,7 @@ zigdoc runs on Zig 0.17, and reads a project's modules there again. Zig 0.17 rem
 - zigdoc is built with Zig 0.17, and `zigdoc @init` writes a Zig 0.17 project.
 - The `AGENTS.md` from `@init` names where the org's libraries and skills are indexed, `baskingspot.dev/llms.txt`, and how to read a guide as markdown.
 - ziglint is a tool in the development shell rather than a build dependency, the way every other repo in the org runs it.
+- `--dump-imports` gives each module a `root` with a `kind` of `source`, `generated`, or `pending`, so a generated label is not mistaken for a path and a module only a running step produces is listed with the step that names it. A name several compile steps import is listed once, the module a symbol lookup keeps.
 
 ### Fixed
 

@@ -135,7 +135,10 @@ zigdoc --dump-imports
 {
   "modules": {
     "mylib": {
-      "root": "/home/you/project/src/lib.zig"
+      "root": {
+        "kind": "source",
+        "path": "/home/you/project/src/lib.zig"
+      }
     }
   }
 }
@@ -168,4 +171,4 @@ first. The `build.zig` that `@init` writes runs `zig fmt` from `zig build test`.
 - `zigdoc @init` writes a Zig 0.17 project. A project on another version is written by hand.
 - Windows is a shipped target, not a tested shell. The build runner has not been run there.
 - A module whose root source file a run step produces is invisible on Zig 0.17. The build configuration names the step, not the path of the file it writes; a root `b.addWriteFiles()` or `b.addOptions().createModule()` writes resolves.
-- `--dump-imports` marks a generated root with `"generated": true`, whose `root` is a `<generated>/module/index/file.zig` label and not a path anything can open. A module whose root only a running step produces is listed with `"root": null` and `"generated_by"`, the step a symbol lookup names.
+- `--dump-imports` gives each module a `root` object with a `kind`: `source` (a real path), `generated` (a `<generated>/module/index/file.zig` label and the step that writes it, not a path anything can open), or `pending` (the step a symbol lookup names). A name several compile steps import is listed once, the module a symbol lookup keeps.

@@ -25,6 +25,7 @@ pub const Module = struct {
     name: []const u8,
     root_path: []const u8,
     generated: bool = false,
+    generated_by: ?[]const u8 = null,
     contents: ?[]const u8 = null,
 };
 
@@ -41,13 +42,35 @@ pub const Project = struct {
     pending: []const Pending = &.{},
 };
 
-/// Reads the modules the `build.zig` in the current directory declares, by
+pub const CollectOptions = struct {
+    /// The project to configure. Null is the current directory.
+    build_root: ?[]const u8 = null,
+    /// The compiler's local cache for the configure run. Null leaves the
+    /// choice to the compiler.
+    cache_dir: ?[]const u8 = null,
+    /// The environment for the compiler. Null inherits the process's.
+    environ_map: ?*const std.process.Environ.Map = null,
+};
+
+/// Reads the modules the `build.zig` in `options.build_root` declares, by
 /// asking the compiler for its serialized configuration.
-pub fn collect(io: std.Io, arena: *std.heap.ArenaAllocator) !Project {
+pub fn collect(io: std.Io, arena: *std.heap.ArenaAllocator, options: CollectOptions) !Project {
     const allocator = arena.allocator();
 
+    var root_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const build_root = options.build_root orelse
+        root_buf[0..try std.process.currentPath(io, &root_buf)];
+
+    var argv: std.ArrayList([]const u8) = .empty;
+    try argv.appendSlice(allocator, &.{ "zig", "build", "--print-configuration-path" });
+    if (options.cache_dir) |cache_dir| {
+        try argv.appendSlice(allocator, &.{ "--cache-dir", cache_dir });
+    }
+
     const result = try std.process.run(allocator, io, .{
-        .argv = &[_][]const u8{ "zig", "build", "--print-configuration-path" },
+        .argv = argv.items,
+        .cwd = .{ .path = build_root },
+        .environ_map = options.environ_map,
     });
 
     if (!childExitedSuccessfully(result.term)) {
@@ -56,19 +79,21 @@ pub fn collect(io: std.Io, arena: *std.heap.ArenaAllocator) !Project {
     }
 
     const config_path = std.mem.trim(u8, result.stdout, &std.ascii.whitespace);
-    const file = std.Io.Dir.cwd().openFile(io, config_path, .{}) catch |err| {
-        log.err("Failed to open the build configuration {s}: {t}", .{ config_path, err });
+    const absolute_config_path = if (std.Io.Dir.path.isAbsolute(config_path))
+        config_path
+    else
+        try std.Io.Dir.path.join(allocator, &.{ build_root, config_path });
+
+    const file = std.Io.Dir.cwd().openFile(io, absolute_config_path, .{}) catch |err| {
+        log.err("Failed to open the build configuration {s}: {t}", .{ absolute_config_path, err });
         return .{};
     };
     defer file.close(io);
 
     const config = Configuration.loadFile(allocator, io, file) catch |err| {
-        log.err("Failed to read the build configuration {s}: {t}", .{ config_path, err });
+        log.err("Failed to read the build configuration {s}: {t}", .{ absolute_config_path, err });
         return .{};
     };
-
-    var build_root_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const build_root = build_root_buf[0..try std.process.currentPath(io, &build_root_buf)];
 
     return collectFrom(allocator, &config, build_root);
 }
@@ -174,6 +199,7 @@ fn collectImports(
                     .name = import_name,
                     .root_path = root_path,
                     .generated = true,
+                    .generated_by = generated.step,
                     .contents = generated.contents,
                 });
             },
@@ -201,6 +227,7 @@ const Root = union(enum) {
         contents: []const u8,
         sub_path: []const u8,
         index: Configuration.GeneratedFileIndex,
+        step: ?[]const u8,
     };
 };
 
@@ -234,6 +261,7 @@ fn moduleRoot(
                         .contents = contents,
                         .sub_path = sub_path,
                         .index = generated.index,
+                        .step = generatedFileOwner(config, generated.index),
                     } };
                 }
                 if (optionsSource(config, generated.index, sub_path)) |contents| {
@@ -241,6 +269,7 @@ fn moduleRoot(
                         .contents = contents,
                         .sub_path = "options.zig",
                         .index = generated.index,
+                        .step = generatedFileOwner(config, generated.index),
                     } };
                 }
             }
@@ -366,21 +395,33 @@ fn generatedFileOwner(config: *const Configuration, index: Configuration.Generat
     return null;
 }
 
-/// The module table as JSON. A generated root is marked, and a module whose
-/// root only a running step produces is listed with a null root and the step
-/// that writes it, so the dump and a symbol lookup name the same modules.
+/// The module table as JSON. Each module's `root` says what it is: a source
+/// path, a generated file's label and the step that writes it, or a pending
+/// root and the step that produces it. A name several compile steps import
+/// is printed once, the module the symbol table keeps, so the dump and a
+/// symbol lookup list the same modules.
 pub fn writeJson(writer: anytype, project: Project) !void {
     try writer.writeAll("{\n  \"modules\": {\n");
     var first = true;
-    for (project.modules) |module| {
+    for (project.modules, 0..) |module, index| {
+        if (!isLastModule(project.modules, index)) continue;
         if (!first) try writer.writeAll(",\n");
         first = false;
         try writer.writeAll("    ");
         try writeJsonString(writer, module.name);
-        try writer.writeAll(": {\n      \"root\": ");
-        try writeJsonString(writer, module.root_path);
-        if (module.generated) try writer.writeAll(",\n      \"generated\": true");
-        try writer.writeAll("\n    }");
+        try writer.writeAll(": {\n      \"root\": {\n");
+        if (module.generated) {
+            try writer.writeAll("        \"kind\": \"generated\",\n        \"label\": ");
+            try writeJsonString(writer, module.root_path);
+        } else {
+            try writer.writeAll("        \"kind\": \"source\",\n        \"path\": ");
+            try writeJsonString(writer, module.root_path);
+        }
+        if (module.generated) {
+            try writer.writeAll(",\n        \"by\": ");
+            try writeOptionalJsonString(writer, module.generated_by);
+        }
+        try writer.writeAll("\n      }\n    }");
     }
     for (project.pending) |pending| {
         if (hasModule(project.modules, pending.name)) continue;
@@ -388,17 +429,20 @@ pub fn writeJson(writer: anytype, project: Project) !void {
         first = false;
         try writer.writeAll("    ");
         try writeJsonString(writer, pending.name);
-        try writer.writeAll(
-            ": {\n      \"root\": null,\n      \"generated\": true,\n      \"generated_by\": ",
-        );
-        if (pending.step) |step_name| {
-            try writeJsonString(writer, step_name);
-        } else {
-            try writer.writeAll("null");
-        }
-        try writer.writeAll("\n    }");
+        try writer.writeAll(": {\n      \"root\": {\n        \"kind\": \"pending\",\n        \"by\": ");
+        try writeOptionalJsonString(writer, pending.step);
+        try writer.writeAll("\n      }\n    }");
     }
     try writer.writeAll("\n  }\n}\n");
+}
+
+/// A module name can be imported by several compile steps with different
+/// roots. `Walk.modules` keeps the last one, so the dump prints only that one.
+fn isLastModule(modules: []const Module, index: usize) bool {
+    for (modules[index + 1 ..]) |later| {
+        if (std.mem.eql(u8, later.name, modules[index].name)) return false;
+    }
+    return true;
 }
 
 fn hasModule(modules: []const Module, name: []const u8) bool {
@@ -406,6 +450,14 @@ fn hasModule(modules: []const Module, name: []const u8) bool {
         if (std.mem.eql(u8, module.name, name)) return true;
     }
     return false;
+}
+
+fn writeOptionalJsonString(writer: anytype, value: ?[]const u8) !void {
+    if (value) |string| {
+        try writeJsonString(writer, string);
+    } else {
+        try writer.writeAll("null");
+    }
 }
 
 fn writeJsonString(writer: anytype, value: []const u8) !void {

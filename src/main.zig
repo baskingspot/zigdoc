@@ -299,7 +299,7 @@ fn collectProjectModules(io: std.Io, arena: *std.heap.ArenaAllocator) !build_con
     // `--build-runner` with it. What replaces it is the serialized
     // configuration: the compiler writes it, and `std.Build.Configuration`
     // reads it, for tools exactly like this one.
-    if (version.minor >= 17) return build_configuration.collect(io, arena);
+    if (version.minor >= 17) return build_configuration.collect(io, arena, .{});
     if (version.minor < 14) return error.UnsupportedZigVersion;
 
     return .{ .modules = try collectBuildRunnerModules(io, arena, version) };

@@ -166,6 +166,8 @@ test "a module whose root a WriteFile step writes resolves" {
     });
     try testing.expectEqualStrings(expected_path, module.root_path);
     try testing.expect(module.generated);
+    try testing.expect(module.generated_by != null);
+    try testing.expect(std.mem.startsWith(u8, module.generated_by.?, "WriteFile"));
     try testing.expectEqualStrings(generated_source, module.contents.?);
     try testing.expectEqual(@as(usize, 0), project.pending.len);
 }
@@ -183,6 +185,8 @@ test "a module whose root an Options step writes resolves" {
 
     const module = findModule(project.modules, "build_options") orelse return error.TestExpectedModule;
     try testing.expect(module.generated);
+    try testing.expect(module.generated_by != null);
+    try testing.expect(std.mem.startsWith(u8, module.generated_by.?, "options"));
     try testing.expectEqualStrings("pub const name: []const u8 = \"zigdoc\";\n", module.contents.?);
     try testing.expect(std.mem.startsWith(u8, module.root_path, "<generated>/build_options/"));
     try testing.expect(std.mem.endsWith(u8, module.root_path, "/options.zig"));
@@ -252,15 +256,18 @@ test "a module whose root a run step writes names the step" {
     try testing.expect(std.mem.startsWith(u8, pending.step.?, "run exe gen"));
 }
 
-test "--dump-imports marks generated roots and lists pending modules" {
+test "--dump-imports says what a root is and lists the modules the CLI keeps" {
     const modules = [_]build_configuration.Module{
         .{ .name = "plain", .root_path = "/project/src/plain.zig" },
         .{
             .name = "written",
             .root_path = "<generated>/written/3/root.zig",
             .generated = true,
+            .generated_by = "WriteFile written.zig",
             .contents = "pub const value = 1;\n",
         },
+        .{ .name = "dup", .root_path = "/project/src/old.zig" },
+        .{ .name = "dup", .root_path = "/project/src/new.zig" },
     };
     const pending = [_]build_configuration.Pending{
         .{ .name = "plain", .step = "WriteFile plain.zig" },
@@ -277,21 +284,35 @@ test "--dump-imports marks generated roots and lists pending modules" {
         \\{
         \\  "modules": {
         \\    "plain": {
-        \\      "root": "/project/src/plain.zig"
+        \\      "root": {
+        \\        "kind": "source",
+        \\        "path": "/project/src/plain.zig"
+        \\      }
         \\    },
         \\    "written": {
-        \\      "root": "<generated>/written/3/root.zig",
-        \\      "generated": true
+        \\      "root": {
+        \\        "kind": "generated",
+        \\        "label": "<generated>/written/3/root.zig",
+        \\        "by": "WriteFile written.zig"
+        \\      }
+        \\    },
+        \\    "dup": {
+        \\      "root": {
+        \\        "kind": "source",
+        \\        "path": "/project/src/new.zig"
+        \\      }
         \\    },
         \\    "run_written": {
-        \\      "root": null,
-        \\      "generated": true,
-        \\      "generated_by": "run exe gen (root.zig)"
+        \\      "root": {
+        \\        "kind": "pending",
+        \\        "by": "run exe gen (root.zig)"
+        \\      }
         \\    },
         \\    "unknown": {
-        \\      "root": null,
-        \\      "generated": true,
-        \\      "generated_by": null
+        \\      "root": {
+        \\        "kind": "pending",
+        \\        "by": null
+        \\      }
         \\    }
         \\  }
         \\}
