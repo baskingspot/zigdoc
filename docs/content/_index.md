@@ -111,12 +111,22 @@ type, and its public members. An alias follows the target, so
 # Modules from your build
 
 zigdoc reads `build.zig` in the current directory and the modules it declares.
-It executes the build graph with one of the build runners it embeds, so the
-answer matches what `zig build` would compile. The runner is written to
-`.zig-cache/zigdoc_build_runner.zig`.
+On Zig 0.14 to 0.16 it executes the build graph with a build runner it embeds,
+written to `.zig-cache/zigdoc_build_runner.zig`; on 0.17 it reads the
+configuration the compiler serializes for `zig build`. Either way the answer is
+the module table `zig build` compiles.
 
-`--dump-imports` prints the same table as JSON, which is what an editor
-integration wants:
+A module whose root source file a build step writes resolves when the step is
+`b.addWriteFiles()` or `b.addOptions().createModule()`, because the build
+configuration carries the file's contents. That is a fourth answer to #11, not
+options 1, 2, or 3 as written: a root that `b.addWriteFiles` or `b.addOptions`
+writes resolves exactly from the bytes the configuration already carries, and
+every other generated root names the step that produces it. A root a run step
+produces does not resolve: the configuration records the step, not the path of
+the file it will write, and zigdoc does not run the build to find it.
+
+`--dump-imports` prints the modules zigdoc can read as JSON, which is what an
+editor integration wants:
 
 ```sh
 zigdoc --dump-imports
@@ -126,7 +136,10 @@ zigdoc --dump-imports
 {
   "modules": {
     "mylib": {
-      "root": "/home/you/project/src/lib.zig"
+      "root": {
+        "kind": "source",
+        "path": "/home/you/project/src/lib.zig"
+      }
     }
   }
 }
@@ -158,4 +171,5 @@ first. The `build.zig` that `@init` writes runs `zig fmt` from `zig build test`.
 - A module that `build.zig` does not declare is invisible, even when a source file imports it. `zigdoc --dump-imports` lists what zigdoc sees.
 - `zigdoc @init` writes a Zig 0.17 project. A project on another version is written by hand.
 - Windows is a shipped target, not a tested shell. The build runner has not been run there.
-- A module whose root source file a build step generates is invisible on Zig 0.17. The build configuration names the step, not the file.
+- A module whose root source file a run step produces is invisible on Zig 0.17. The build configuration names the step, not the path of the file it writes; a root `b.addWriteFiles()` or `b.addOptions().createModule()` writes resolves.
+- `--dump-imports` gives each module a `root` object with a `kind`: `source` (a real path), `generated` (a `<generated>/module/index/file.zig` label and the step that writes it, not a path anything can open), or `pending` (the step a symbol lookup names). A name several compile steps import is listed once, the module a symbol lookup keeps.

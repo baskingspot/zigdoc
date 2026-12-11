@@ -8,7 +8,13 @@
         "build_reference.zig",
         "src/Decl.zig",
         "src/Walk.zig",
+        "src/build_configuration.zig",
         "src/main.zig",
+        "src/test_build_configuration.zig",
+        "src/test_cli.zig",
+        "src/test_collect.zig",
+        "src/test_project.zig",
         "src/test_symbol_resolution.zig",
+        "src/testdata/e2e/build.zig",
     },
 }
