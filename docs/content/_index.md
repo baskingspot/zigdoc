@@ -119,10 +119,11 @@ the module table `zig build` compiles.
 A module whose root source file a build step writes resolves when the step is
 `b.addWriteFiles()` or `b.addOptions().createModule()`, because the build
 configuration carries the file's contents. That is a fourth answer to #11, not
-options 1, 2, or 3 as written: it resolves the common case exactly from the
-bytes the configuration carries, and names the step for the rest. A root a run
-step produces does not resolve: the configuration records the step, not the
-path of the file it will write, and zigdoc does not run the build to find it.
+options 1, 2, or 3 as written: a root that `b.addWriteFiles` or `b.addOptions`
+writes resolves exactly from the bytes the configuration already carries, and
+every other generated root names the step that produces it. A root a run step
+produces does not resolve: the configuration records the step, not the path of
+the file it will write, and zigdoc does not run the build to find it.
 
 `--dump-imports` prints the modules zigdoc can read as JSON, which is what an
 editor integration wants:

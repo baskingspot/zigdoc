@@ -17,10 +17,18 @@ pub fn main(init: std.process.Init) !void {
     _ = args.skip();
     const zigdoc = args.next() orelse return error.MissingZigdocArgument;
 
-    var root_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const root = root_buf[0..try std.process.currentPath(io, &root_buf)];
-    const project_path = try arena.allocator().print("{s}/.zig-cache/zigdoc-e2e/cli", .{root});
-    const cache_path = try arena.allocator().print("{s}/.zig-cache/zigdoc-e2e/cache", .{root});
+    var cwd_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const cwd = cwd_buf[0..try std.process.currentPath(io, &cwd_buf)];
+    // The build runner passes the artifact relative to the directory it starts
+    // the test in, and the child runs in the project directory, so the path has
+    // to be absolute before the child sees it.
+    const zigdoc_path = if (std.Io.Dir.path.isAbsolute(zigdoc))
+        zigdoc
+    else
+        try std.Io.Dir.path.join(arena.allocator(), &.{ cwd, zigdoc });
+
+    const project_path = try arena.allocator().print("{s}/.zig-cache/zigdoc-e2e/cli", .{cwd});
+    const cache_path = try arena.allocator().print("{s}/.zig-cache/zigdoc-e2e/cache", .{cwd});
 
     try test_project.create(io, project_path);
     defer test_project.remove(io, project_path);
@@ -28,11 +36,17 @@ pub fn main(init: std.process.Init) !void {
     try init.environ_map.put("ZIG_LOCAL_CACHE_DIR", cache_path);
 
     // The dump and a symbol lookup must see the same modules.
-    const dump = try std.process.run(arena.allocator(), io, .{
-        .argv = &.{ zigdoc, "--dump-imports" },
+    const dump = std.process.run(arena.allocator(), io, .{
+        .argv = &.{ zigdoc_path, "--dump-imports" },
         .cwd = .{ .path = project_path },
         .environ_map = init.environ_map,
-    });
+    }) catch |err| {
+        std.debug.print(
+            "test_cli: could not run {s} in {s} from {s}: {t}\n",
+            .{ zigdoc_path, project_path, cwd, err },
+        );
+        return err;
+    };
     if (!exitedSuccessfully(dump.term)) {
         std.debug.print(
             "test_cli: zigdoc --dump-imports failed\nstdout:\n{s}\nstderr:\n{s}\n",
@@ -94,11 +108,17 @@ pub fn main(init: std.process.Init) !void {
         .{pending_by},
     );
 
-    const lookup = try std.process.run(arena.allocator(), io, .{
-        .argv = &.{ zigdoc, "run_written.Answer" },
+    const lookup = std.process.run(arena.allocator(), io, .{
+        .argv = &.{ zigdoc_path, "run_written.Answer" },
         .cwd = .{ .path = project_path },
         .environ_map = init.environ_map,
-    });
+    }) catch |err| {
+        std.debug.print(
+            "test_cli: could not run {s} in {s} from {s}: {t}\n",
+            .{ zigdoc_path, project_path, cwd, err },
+        );
+        return err;
+    };
     const exit_code = switch (lookup.term) {
         .exited => |code| code,
         else => return fail("zigdoc run_written.Answer did not exit: {t}", .{lookup.term}),
