@@ -4,6 +4,8 @@
 
 const std = @import("std");
 const test_project = @import("test_project.zig");
+const Io = std.Io;
+const print = std.debug.print;
 
 const TestError = error{TestFailed};
 
@@ -17,15 +19,15 @@ pub fn main(init: std.process.Init) !void {
     _ = args.skip();
     const zigdoc = args.next() orelse return error.MissingZigdocArgument;
 
-    var cwd_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    var cwd_buf: [Io.Dir.max_path_bytes]u8 = undefined;
     const cwd = cwd_buf[0..try std.process.currentPath(io, &cwd_buf)];
     // The build runner passes the artifact relative to the directory it starts
     // the test in, and the child runs in the project directory, so the path has
     // to be absolute before the child sees it.
-    const zigdoc_path = if (std.Io.Dir.path.isAbsolute(zigdoc))
+    const zigdoc_path = if (Io.Dir.path.isAbsolute(zigdoc))
         zigdoc
     else
-        try std.Io.Dir.path.join(arena.allocator(), &.{ cwd, zigdoc });
+        try Io.Dir.path.join(arena.allocator(), &.{ cwd, zigdoc });
 
     const project_path = try arena.allocator().print("{s}/.zig-cache/zigdoc-e2e/cli", .{cwd});
     const cache_path = try arena.allocator().print("{s}/.zig-cache/zigdoc-e2e/cache", .{cwd});
@@ -41,14 +43,14 @@ pub fn main(init: std.process.Init) !void {
         .cwd = .{ .path = project_path },
         .environ_map = init.environ_map,
     }) catch |err| {
-        std.debug.print(
+        print(
             "test_cli: could not run {s} in {s} from {s}: {t}\n",
             .{ zigdoc_path, project_path, cwd, err },
         );
         return err;
     };
     if (!exitedSuccessfully(dump.term)) {
-        std.debug.print(
+        print(
             "test_cli: zigdoc --dump-imports failed\nstdout:\n{s}\nstderr:\n{s}\n",
             .{ dump.stdout, dump.stderr },
         );
@@ -113,7 +115,7 @@ pub fn main(init: std.process.Init) !void {
         .cwd = .{ .path = project_path },
         .environ_map = init.environ_map,
     }) catch |err| {
-        std.debug.print(
+        print(
             "test_cli: could not run {s} in {s} from {s}: {t}\n",
             .{ zigdoc_path, project_path, cwd, err },
         );
@@ -161,7 +163,7 @@ fn exitedSuccessfully(term: std.process.Child.Term) bool {
 }
 
 fn fail(comptime format: []const u8, args: anytype) TestError {
-    std.debug.print("test_cli: " ++ format ++ "\n", args);
+    print("test_cli: " ++ format ++ "\n", args);
     return error.TestFailed;
 }
 

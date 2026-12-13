@@ -3,17 +3,19 @@
 const Walk = @This();
 const std = @import("std");
 const Ast = std.zig.Ast;
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
 const assert = std.debug.assert;
 const log = std.log;
-var gpa: std.mem.Allocator = undefined;
-var io: std.Io = undefined;
+var gpa: Allocator = undefined;
+var io: Io = undefined;
 
 /// Where the compiler on PATH keeps its standard library. A module's source
 /// says `@import("std")`, and that name has to resolve to this tree rather
 /// than to a file beside the module.
 pub var std_dir: ?[]const u8 = null;
 
-pub fn init(allocator: std.mem.Allocator, io_arg: std.Io) void {
+pub fn init(allocator: Allocator, io_arg: Io) void {
     gpa = allocator;
     io = io_arg;
 }
@@ -67,17 +69,30 @@ pub const Category = union(enum(u8)) {
 pub const File = struct {
     ast: Ast,
     /// Maps identifiers to the declarations they point to.
-    ident_decls: std.array_hash_map.Auto(Ast.TokenIndex, Ast.Node.Index) = .empty,
+    ident_decls: std.array_hash_map.Auto(Ast.TokenIndex, Ast.Node.Index),
     /// Maps field access identifiers to the containing field access node.
-    token_parents: std.array_hash_map.Auto(Ast.TokenIndex, Ast.Node.Index) = .empty,
+    token_parents: std.array_hash_map.Auto(Ast.TokenIndex, Ast.Node.Index),
     /// Maps declarations to their global index.
-    node_decls: std.array_hash_map.Auto(Ast.Node.Index, Decl.Index) = .empty,
+    node_decls: std.array_hash_map.Auto(Ast.Node.Index, Decl.Index),
     /// Maps function declarations to doctests.
-    doctests: std.array_hash_map.Auto(Ast.Node.Index, Ast.Node.Index) = .empty,
+    doctests: std.array_hash_map.Auto(Ast.Node.Index, Ast.Node.Index),
     /// root node => its namespace scope
     /// struct/union/enum/opaque decl node => its namespace scope
     /// local var decl node => its local variable scope
-    scopes: std.array_hash_map.Auto(Ast.Node.Index, *Scope) = .empty,
+    scopes: std.array_hash_map.Auto(Ast.Node.Index, *Scope),
+
+    /// A file whose five maps are empty, ready for the walk to fill in as it
+    /// reaches each declaration.
+    pub fn init(ast: Ast) File {
+        return .{
+            .ast = ast,
+            .ident_decls = .empty,
+            .token_parents = .empty,
+            .node_decls = .empty,
+            .doctests = .empty,
+            .scopes = .empty,
+        };
+    }
 
     pub fn lookupToken(file: *File, token: Ast.TokenIndex) Decl.Index {
         const decl_node = file.ident_decls.get(token) orelse return .none;
@@ -363,17 +378,17 @@ pub const File = struct {
                 const base_path = file_index.path();
                 const in_std = std.mem.startsWith(u8, base_path, "std/");
 
-                const resolved_path = if (std.Io.Dir.path.isAbsolute(file_path))
-                    std.Io.Dir.realPathFileAbsoluteAlloc(io, file_path, gpa) catch file_path
+                const resolved_path = if (Io.Dir.path.isAbsolute(file_path))
+                    Io.Dir.realPathFileAbsoluteAlloc(io, file_path, gpa) catch file_path
                 else if (in_std)
-                    std.Io.Dir.path.join(gpa, &.{ std.Io.Dir.path.dirname(base_path).?, file_path }) catch @panic("OOM")
+                    Io.Dir.path.join(gpa, &.{ Io.Dir.path.dirname(base_path).?, file_path }) catch @panic("OOM")
                 else
-                    std.Io.Dir.path.resolve(gpa, &.{
+                    Io.Dir.path.resolve(gpa, &.{
                         base_path, "..", file_path,
                     }) catch @panic("OOM");
                 // A failed real path leaves `resolved_path` aliasing the
                 // caller-owned string.
-                defer if (!std.Io.Dir.path.isAbsolute(file_path) or resolved_path.ptr != file_path.ptr) {
+                defer if (!Io.Dir.path.isAbsolute(file_path) or resolved_path.ptr != file_path.ptr) {
                     gpa.free(resolved_path);
                 };
 
@@ -391,14 +406,14 @@ pub const File = struct {
                 // the compiler's tree, so a later import resolves the same way.
                 const read_path = if (in_std) blk: {
                     const std_dir_path = std_dir orelse break :blk resolved_path;
-                    break :blk std.Io.Dir.path.join(
+                    break :blk Io.Dir.path.join(
                         gpa,
                         &.{ std_dir_path, (std.mem.cutPrefix(u8, resolved_path, "std/") orelse resolved_path) },
                     ) catch @panic("OOM");
                 } else resolved_path;
                 defer if (read_path.ptr != resolved_path.ptr) gpa.free(read_path);
 
-                const import_content = std.Io.Dir.cwd().readFileAlloc(
+                const import_content = Io.Dir.cwd().readFileAlloc(
                     io,
                     read_path,
                     gpa,
@@ -467,7 +482,7 @@ pub const ModuleIndex = enum(u32) {
 
 /// Resolves a dotted name from a module or the standard library to the
 /// declaration it names, following aliases.
-pub fn resolveHierarchical(allocator: std.mem.Allocator, symbol: []const u8) !?*Decl {
+pub fn resolveHierarchical(allocator: Allocator, symbol: []const u8) !?*Decl {
     var parts = std.mem.splitScalar(u8, symbol, '.');
     const first_part = parts.next() orelse return null;
 
@@ -531,10 +546,10 @@ fn addStdRoot() ?File.Index {
     if (modules.get("std")) |index| return index;
 
     const std_dir_path = std_dir orelse return null;
-    const root_path = std.Io.Dir.path.join(gpa, &.{ std_dir_path, "std.zig" }) catch @panic("OOM");
+    const root_path = Io.Dir.path.join(gpa, &.{ std_dir_path, "std.zig" }) catch @panic("OOM");
     defer gpa.free(root_path);
 
-    const source = std.Io.Dir.cwd().readFileAlloc(io, root_path, gpa, .limited(10 * 1024 * 1024)) catch |err| {
+    const source = Io.Dir.cwd().readFileAlloc(io, root_path, gpa, .limited(10 * 1024 * 1024)) catch |err| {
         log.debug("std entry point '{s}' could not be read: {}", .{ root_path, err });
         return null;
     };
@@ -548,10 +563,10 @@ pub fn addFile(file_name: []const u8, bytes: []u8) !File.Index {
     const ast = try parse(file_name, bytes);
     assert(ast.errors.len == 0);
 
-    const normalized_path = if (std.Io.Dir.path.isAbsolute(file_name))
-        std.Io.Dir.realPathFileAbsoluteAlloc(io, file_name, gpa) catch file_name
+    const normalized_path = if (Io.Dir.path.isAbsolute(file_name))
+        Io.Dir.realPathFileAbsoluteAlloc(io, file_name, gpa) catch file_name
     else
-        std.Io.Dir.cwd().realPathFileAlloc(io, file_name, gpa) catch file_name;
+        Io.Dir.cwd().realPathFileAlloc(io, file_name, gpa) catch file_name;
 
     // Check if this file already exists to avoid duplicate entries
     if (files.getIndex(normalized_path)) |existing_index| {
@@ -560,7 +575,7 @@ pub fn addFile(file_name: []const u8, bytes: []u8) !File.Index {
 
     const file_index: File.Index = @fromBackingInt(@intCast(files.entries.len));
     const new_file = try gpa.create(File);
-    new_file.* = .{ .ast = ast };
+    new_file.* = File.init(ast);
     try files.put(gpa, normalized_path, new_file);
 
     var w: Walk = .{
@@ -605,7 +620,7 @@ fn parse(file_name: []const u8, source: []u8) Oom!Ast {
         defer ast.deinit(gpa);
 
         const token_offsets = ast.tokens.items(.start);
-        var rendered_err: std.Io.Writer.Allocating = .init(gpa);
+        var rendered_err: Io.Writer.Allocating = .init(gpa);
         defer rendered_err.deinit();
         for (ast.errors) |err| {
             const err_offset = token_offsets[err.token] + ast.errorOffset(err);

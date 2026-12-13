@@ -5,6 +5,8 @@
 const std = @import("std");
 const build_configuration = @import("build_configuration.zig");
 const test_project = @import("test_project.zig");
+const Io = std.Io;
+const print = std.debug.print;
 
 const TestError = error{TestFailed};
 
@@ -12,7 +14,7 @@ pub fn main(init: std.process.Init) !void {
     const arena = init.arena;
     const io = init.io;
 
-    var root_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    var root_buf: [Io.Dir.max_path_bytes]u8 = undefined;
     const root = root_buf[0..try std.process.currentPath(io, &root_buf)];
     const project_path = try arena.allocator().print("{s}/.zig-cache/zigdoc-e2e/collect", .{root});
     const cache_path = try arena.allocator().print("{s}/.zig-cache/zigdoc-e2e/cache", .{root});
@@ -75,7 +77,7 @@ fn findPending(pending: []const build_configuration.Pending, name: []const u8) ?
 }
 
 fn fail(comptime format: []const u8, args: anytype) TestError {
-    std.debug.print("test_collect: " ++ format ++ "\n", args);
+    print("test_collect: " ++ format ++ "\n", args);
     return error.TestFailed;
 }
 
