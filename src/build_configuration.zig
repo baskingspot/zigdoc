@@ -16,6 +16,8 @@
 const std = @import("std");
 const log = std.log.scoped(.build_configuration);
 const Configuration = std.Build.Configuration;
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
 
 /// One module a build declares: the name an `@import` uses, and the path of
 /// its root source file. `generated` marks a root the build writes itself:
@@ -24,9 +26,22 @@ const Configuration = std.Build.Configuration;
 pub const Module = struct {
     name: []const u8,
     root_path: []const u8,
-    generated: bool = false,
-    generated_by: ?[]const u8 = null,
-    contents: ?[]const u8 = null,
+    generated: bool,
+    generated_by: ?[]const u8,
+    contents: ?[]const u8,
+
+    /// A module whose root is a source file the build names, so nothing about
+    /// it is generated: no step writes it and the configuration carries no
+    /// bytes for it.
+    pub fn init(name: []const u8, root_path: []const u8) Module {
+        return .{
+            .name = name,
+            .root_path = root_path,
+            .generated = false,
+            .generated_by = null,
+            .contents = null,
+        };
+    }
 };
 
 /// A module whose root source file only exists once a build step runs. The
@@ -38,8 +53,12 @@ pub const Pending = struct {
 };
 
 pub const Project = struct {
-    modules: []const Module = &.{},
-    pending: []const Pending = &.{},
+    modules: []const Module,
+    pending: []const Pending,
+
+    /// A build that declares nothing: the answer when the configuration cannot
+    /// be read, so no module is known and none is waiting on a step.
+    pub const empty: Project = .{ .modules = &.{}, .pending = &.{} };
 };
 
 pub const CollectOptions = struct {
@@ -54,10 +73,10 @@ pub const CollectOptions = struct {
 
 /// Reads the modules the `build.zig` in `options.build_root` declares, by
 /// asking the compiler for its serialized configuration.
-pub fn collect(io: std.Io, arena: *std.heap.ArenaAllocator, options: CollectOptions) !Project {
+pub fn collect(io: Io, arena: *std.heap.ArenaAllocator, options: CollectOptions) !Project {
     const allocator = arena.allocator();
 
-    var root_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    var root_buf: [Io.Dir.max_path_bytes]u8 = undefined;
     const build_root = options.build_root orelse
         root_buf[0..try std.process.currentPath(io, &root_buf)];
 
@@ -75,24 +94,24 @@ pub fn collect(io: std.Io, arena: *std.heap.ArenaAllocator, options: CollectOpti
 
     if (!childExitedSuccessfully(result.term)) {
         log.err("Failed to configure build.zig", .{});
-        return .{};
+        return .empty;
     }
 
     const config_path = std.mem.trim(u8, result.stdout, &std.ascii.whitespace);
-    const absolute_config_path = if (std.Io.Dir.path.isAbsolute(config_path))
+    const absolute_config_path = if (Io.Dir.path.isAbsolute(config_path))
         config_path
     else
-        try std.Io.Dir.path.join(allocator, &.{ build_root, config_path });
+        try Io.Dir.path.join(allocator, &.{ build_root, config_path });
 
-    const file = std.Io.Dir.cwd().openFile(io, absolute_config_path, .{}) catch |err| {
+    const file = Io.Dir.cwd().openFile(io, absolute_config_path, .{}) catch |err| {
         log.err("Failed to open the build configuration {s}: {t}", .{ absolute_config_path, err });
-        return .{};
+        return .empty;
     };
     defer file.close(io);
 
     const config = Configuration.loadFile(allocator, io, file) catch |err| {
         log.err("Failed to read the build configuration {s}: {t}", .{ absolute_config_path, err });
-        return .{};
+        return .empty;
     };
 
     return collectFrom(allocator, &config, build_root);
@@ -102,7 +121,7 @@ pub fn collect(io: std.Io, arena: *std.heap.ArenaAllocator, options: CollectOpti
 /// module graph is walked, so a module a step imports is reached however deeply
 /// it is nested.
 pub fn collectFrom(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     config: *const Configuration,
     build_root: []const u8,
 ) !Project {
@@ -130,7 +149,7 @@ const Collector = struct {
 
     const empty: Collector = .{};
 
-    fn deinit(self: *Collector, allocator: std.mem.Allocator) void {
+    fn deinit(self: *Collector, allocator: Allocator) void {
         self.modules.deinit(allocator);
         self.pending.deinit(allocator);
         self.visited.deinit(allocator);
@@ -139,21 +158,21 @@ const Collector = struct {
         self.* = undefined;
     }
 
-    fn toProject(self: *Collector, allocator: std.mem.Allocator) !Project {
+    fn toProject(self: *Collector, allocator: Allocator) !Project {
         return .{
             .modules = try self.modules.toOwnedSlice(allocator),
             .pending = try self.pending.toOwnedSlice(allocator),
         };
     }
 
-    fn addModule(self: *Collector, allocator: std.mem.Allocator, module: Module) !void {
+    fn addModule(self: *Collector, allocator: Allocator, module: Module) !void {
         const key = try std.mem.concat(allocator, u8, &.{ module.name, "\x00", module.root_path });
         const entry = try self.named.getOrPut(allocator, key);
         if (entry.found_existing) return;
         try self.modules.append(allocator, module);
     }
 
-    fn addPending(self: *Collector, allocator: std.mem.Allocator, pending: Pending) !void {
+    fn addPending(self: *Collector, allocator: Allocator, pending: Pending) !void {
         const entry = try self.pending_named.getOrPut(allocator, pending.name);
         if (entry.found_existing) return;
         try self.pending.append(allocator, pending);
@@ -163,7 +182,7 @@ const Collector = struct {
 /// Walks one module's import table into `collector`, following each import in
 /// turn. A module imported under two names registers both.
 fn collectImports(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     config: *const Configuration,
     build_root: []const u8,
     module_index: Configuration.Module.Index,
@@ -182,10 +201,7 @@ fn collectImports(
         const import_name = name.slice(config);
 
         switch (moduleRoot(allocator, config, build_root, imported) orelse continue) {
-            .file => |path| try collector.addModule(allocator, .{
-                .name = import_name,
-                .root_path = path,
-            }),
+            .file => |path| try collector.addModule(allocator, .init(import_name, path)),
             .generated => |generated| {
                 // The index is the one part of a generated root that stays
                 // unique when two steps write the same name, so it keeps one
@@ -232,7 +248,7 @@ const Root = union(enum) {
 };
 
 fn moduleRoot(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     config: *const Configuration,
     build_root: []const u8,
     module: Configuration.Module,
@@ -245,7 +261,7 @@ fn moduleRoot(
                 package.root_path.slice(config)
             else
                 build_root;
-            const path = std.Io.Dir.path.join(allocator, &.{
+            const path = Io.Dir.path.join(allocator, &.{
                 package_root,
                 source.sub_path.slice(config),
             }) catch return null;
@@ -297,13 +313,13 @@ fn writeFileSource(
     }
     for (write_file.directories.slice) |directory| {
         var directory_path: []const u8 = directory.sub_path.slice(config);
-        while (directory_path.len != 0 and std.Io.Dir.path.isSep(directory_path[directory_path.len - 1])) {
+        while (directory_path.len != 0 and Io.Dir.path.isSep(directory_path[directory_path.len - 1])) {
             directory_path = directory_path[0 .. directory_path.len - 1];
         }
         if (directory_path.len == 0) return null;
         if (!std.mem.startsWith(u8, sub_path, directory_path)) continue;
         if (sub_path.len == directory_path.len) return null;
-        if (std.Io.Dir.path.isSep(sub_path[directory_path.len])) return null;
+        if (Io.Dir.path.isSep(sub_path[directory_path.len])) return null;
     }
 
     for (write_file.embeds.slice) |embed| {

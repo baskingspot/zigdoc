@@ -1,6 +1,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const build_configuration = @import("build_configuration.zig");
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
 const testing = std.testing;
 const Configuration = std.Build.Configuration;
 const Serialize = std.Build.Serialize;
@@ -16,7 +18,7 @@ const generated_source =
 /// A build graph built the way the compiler's configurer builds one: the two
 /// strings the configuration indexes by constant come first, and everything is
 /// serialized against the graph's own string table.
-fn createBuild(arena: std.mem.Allocator) !*std.Build {
+fn createBuild(arena: Allocator) !*std.Build {
     const graph = try arena.create(std.Build.Graph);
     graph.* = .{
         .io = testing.io,
@@ -31,7 +33,7 @@ fn createBuild(arena: std.mem.Allocator) !*std.Build {
     _ = try graph.wip_configuration.addString("root");
 
     const build_root: std.Build.Cache.Path = .{
-        .root_dir = .{ .handle = std.Io.Dir.cwd(), .path = "." },
+        .root_dir = .{ .handle = Io.Dir.cwd(), .path = "." },
         .sub_path = "",
     };
     return std.Build.create(graph, build_root, &.{});
@@ -39,9 +41,9 @@ fn createBuild(arena: std.mem.Allocator) !*std.Build {
 
 /// The serialized configuration the compiler would hand to its maker, loaded
 /// back into a `Configuration`.
-fn serialize(b: *std.Build, arena: std.mem.Allocator) !Configuration {
+fn serialize(b: *std.Build, arena: Allocator) !Configuration {
     const bytes = try arena.alloc(u8, 256 * 1024);
-    var writer = std.Io.Writer.fixed(bytes);
+    var writer = Io.Writer.fixed(bytes);
 
     try Serialize.write(b, &b.graph.wip_configuration, &writer);
     try Serialize.packageOptions(b, &b.graph.wip_configuration);
@@ -52,7 +54,7 @@ fn serialize(b: *std.Build, arena: std.mem.Allocator) !Configuration {
         .poisoned = false,
     });
 
-    var reader = std.Io.Reader.fixed(writer.buffered());
+    var reader = Io.Reader.fixed(writer.buffered());
     return Configuration.load(arena, &reader);
 }
 
@@ -258,7 +260,7 @@ test "a module whose root a run step writes names the step" {
 
 test "--dump-imports says what a root is and lists the modules the CLI keeps" {
     const modules = [_]build_configuration.Module{
-        .{ .name = "plain", .root_path = "/project/src/plain.zig" },
+        .init("plain", "/project/src/plain.zig"),
         .{
             .name = "written",
             .root_path = "<generated>/written/3/root.zig",
@@ -266,8 +268,8 @@ test "--dump-imports says what a root is and lists the modules the CLI keeps" {
             .generated_by = "WriteFile written.zig",
             .contents = "pub const value = 1;\n",
         },
-        .{ .name = "dup", .root_path = "/project/src/old.zig" },
-        .{ .name = "dup", .root_path = "/project/src/new.zig" },
+        .init("dup", "/project/src/old.zig"),
+        .init("dup", "/project/src/new.zig"),
     };
     const pending = [_]build_configuration.Pending{
         .{ .name = "plain", .step = "WriteFile plain.zig" },
@@ -277,7 +279,7 @@ test "--dump-imports says what a root is and lists the modules the CLI keeps" {
     const project: build_configuration.Project = .{ .modules = &modules, .pending = &pending };
 
     var buf: [4096]u8 = undefined;
-    var writer = std.Io.Writer.fixed(&buf);
+    var writer = Io.Writer.fixed(&buf);
     try build_configuration.writeJson(&writer, project);
 
     const expected =

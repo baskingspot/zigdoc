@@ -1,6 +1,7 @@
 const std = @import("std");
 const Walk = @import("Walk.zig");
 const Decl = @import("Decl.zig");
+const Allocator = std.mem.Allocator;
 const testing = std.testing;
 
 /// The walk keeps every allocation for the life of a run, so a test gives it
@@ -17,12 +18,12 @@ const Fixture = struct {
         self.* = undefined;
     }
 
-    fn allocator(self: *Fixture) std.mem.Allocator {
+    fn allocator(self: *Fixture) Allocator {
         return self.arena.allocator();
     }
 };
 
-fn setupTest(allocator: std.mem.Allocator) !void {
+fn setupTest(allocator: Allocator) !void {
     Walk.files = .empty;
     Walk.decls = .empty;
     Walk.modules = .empty;
@@ -30,7 +31,7 @@ fn setupTest(allocator: std.mem.Allocator) !void {
     Decl.init(allocator);
 }
 
-fn addTestFile(allocator: std.mem.Allocator, name: []const u8, source: []const u8) !Walk.File.Index {
+fn addTestFile(allocator: Allocator, name: []const u8, source: []const u8) !Walk.File.Index {
     const owned = try allocator.dupeSentinel(u8, source, 0);
     return Walk.addFile(name, owned);
 }

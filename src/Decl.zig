@@ -1,10 +1,11 @@
 const Decl = @This();
 const std = @import("std");
 const Ast = std.zig.Ast;
+const Allocator = std.mem.Allocator;
 const Walk = @import("Walk.zig");
-var gpa: std.mem.Allocator = undefined;
+var gpa: Allocator = undefined;
 
-pub fn init(allocator: std.mem.Allocator) void {
+pub fn init(allocator: Allocator) void {
     gpa = allocator;
 }
 const assert = std.debug.assert;
@@ -208,7 +209,7 @@ pub fn lookup(decl: *const Decl, name: []const u8) ?Decl.Index {
 }
 
 /// Appends the fully qualified name to `out`.
-pub fn fqn(decl: *const Decl, out: *std.ArrayList(u8)) std.mem.Allocator.Error!void {
+pub fn fqn(decl: *const Decl, out: *std.ArrayList(u8)) Allocator.Error!void {
     try decl.appendPath(out);
     if (decl.parent != .none) {
         try appendParentNs(out, decl.parent);
@@ -218,12 +219,12 @@ pub fn fqn(decl: *const Decl, out: *std.ArrayList(u8)) std.mem.Allocator.Error!v
     }
 }
 
-pub fn resetWithPath(decl: *const Decl, list: *std.ArrayList(u8)) std.mem.Allocator.Error!void {
+pub fn resetWithPath(decl: *const Decl, list: *std.ArrayList(u8)) Allocator.Error!void {
     list.clearRetainingCapacity();
     try appendPath(decl, list);
 }
 
-pub fn appendPath(decl: *const Decl, list: *std.ArrayList(u8)) std.mem.Allocator.Error!void {
+pub fn appendPath(decl: *const Decl, list: *std.ArrayList(u8)) Allocator.Error!void {
     const start = list.items.len;
     // Prefer the module name alias.
     for (Walk.modules.keys(), Walk.modules.values()) |pkg_name, pkg_file| {
@@ -249,7 +250,7 @@ pub fn appendPath(decl: *const Decl, list: *std.ArrayList(u8)) std.mem.Allocator
     }
 }
 
-pub fn appendParentNs(list: *std.ArrayList(u8), parent: Decl.Index) std.mem.Allocator.Error!void {
+pub fn appendParentNs(list: *std.ArrayList(u8), parent: Decl.Index) Allocator.Error!void {
     assert(parent != .none);
     const decl = parent.get();
     if (decl.parent != .none) {

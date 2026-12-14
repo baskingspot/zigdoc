@@ -1,5 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
+const Allocator = std.mem.Allocator;
 
 pub const root = @import("@build");
 pub const dependencies = @import("@dependencies");
@@ -210,7 +211,7 @@ pub fn main() !void {
 }
 
 fn materializeGeneratedRoots(
-    gpa: std.mem.Allocator,
+    gpa: Allocator,
     module: *std.Build.Module,
     thread_pool: *std.Thread.Pool,
     results: *std.AutoHashMap(*std.Build.Step, bool),
@@ -244,7 +245,7 @@ fn rootSourcePath(
 /// a failed dependency prevents making the step. Returns whether the step is
 /// safe to query after this call.
 fn makeStepGraph(
-    gpa: std.mem.Allocator,
+    gpa: Allocator,
     step: *std.Build.Step,
     thread_pool: *std.Thread.Pool,
     results: *std.AutoHashMap(*std.Build.Step, bool),
@@ -270,7 +271,7 @@ fn makeStepGraph(
 /// for that step which are implied by the module graph rooted at
 /// `step.cast(std.Build.Step.Compile).?.root_module`. Ported from the real
 /// build runner.
-fn createModuleDependenciesForStep(step: *std.Build.Step) std.mem.Allocator.Error!void {
+fn createModuleDependenciesForStep(step: *std.Build.Step) Allocator.Error!void {
     const root_module = if (step.cast(std.Build.Step.Compile)) |cs| root: {
         break :root cs.root_module;
     } else return; // not a compile step so no module dependencies

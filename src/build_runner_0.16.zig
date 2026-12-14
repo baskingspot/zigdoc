@@ -1,6 +1,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const process = std.process;
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
 
 pub const root = @import("@build");
 pub const dependencies = @import("@dependencies");
@@ -15,7 +17,7 @@ pub fn main(init: process.Init.Minimal) !void {
     defer _ = debug_gpa_state.deinit();
     const gpa = debug_gpa_state.allocator();
 
-    var threaded: std.Io.Threaded = .init(gpa, .{
+    var threaded: Io.Threaded = .init(gpa, .{
         .environ = init.environ,
         .argv0 = .init(init.args),
     });
@@ -42,7 +44,7 @@ pub fn main(init: process.Init.Minimal) !void {
     const global_cache_root = args[arg_idx];
     arg_idx += 1;
 
-    const cwd: std.Io.Dir = .cwd();
+    const cwd: Io.Dir = .cwd();
 
     const zig_lib_directory: std.Build.Cache.Directory = .{
         .path = zig_lib_dir,
@@ -109,7 +111,7 @@ pub fn main(init: process.Init.Minimal) !void {
     // Use a separate allocator for our module collection to avoid interfering with build graph
     const our_allocator = std.heap.page_allocator;
 
-    var stdout: std.Io.Writer.Allocating = .init(arena);
+    var stdout: Io.Writer.Allocating = .init(arena);
     defer stdout.deinit();
 
     // Collect all modules - from builder.modules and compile steps
@@ -188,11 +190,11 @@ pub fn main(init: process.Init.Minimal) !void {
     try stdout.writer.writeAll("\n  }\n");
     try stdout.writer.writeAll("}\n");
 
-    try std.Io.File.stdout().writeStreamingAll(io, stdout.written());
+    try Io.File.stdout().writeStreamingAll(io, stdout.written());
 }
 
 fn materializeGeneratedRoots(
-    gpa: std.mem.Allocator,
+    gpa: Allocator,
     module: *std.Build.Module,
     results: *std.AutoHashMap(*std.Build.Step, bool),
 ) void {
@@ -225,7 +227,7 @@ fn rootSourcePath(
 /// a failed dependency prevents making the step. Returns whether the step is
 /// safe to query after this call.
 fn makeStepGraph(
-    gpa: std.mem.Allocator,
+    gpa: Allocator,
     step: *std.Build.Step,
     results: *std.AutoHashMap(*std.Build.Step, bool),
 ) bool {
@@ -250,7 +252,7 @@ fn makeStepGraph(
 /// for that step which are implied by the module graph rooted at
 /// `step.cast(std.Build.Step.Compile).?.root_module`. Ported from the real
 /// build runner.
-fn createModuleDependenciesForStep(step: *std.Build.Step) std.mem.Allocator.Error!void {
+fn createModuleDependenciesForStep(step: *std.Build.Step) Allocator.Error!void {
     const root_module = if (step.cast(std.Build.Step.Compile)) |cs| root: {
         break :root cs.root_module;
     } else return; // not a compile step so no module dependencies
