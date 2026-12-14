@@ -47,9 +47,6 @@
 
             packages = [
               inputs.zon2nix.packages.${system}.zon2nix
-              # Lint against the 0.17 std, the one this repo supports, so a
-              # deprecation from a newer std cannot fire.
-              config.packages."ziglint-0-17"
             ];
           };
         };

@@ -3,9 +3,10 @@
 //! dump and the pending message.
 
 const std = @import("std");
-const test_project = @import("test_project.zig");
-const Io = std.Io;
 const print = std.debug.print;
+const Io = std.Io;
+
+const test_project = @import("test_project.zig");
 
 const TestError = error{TestFailed};
 

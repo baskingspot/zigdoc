@@ -1,7 +1,10 @@
 //! Find and annotate identifiers with links to their declarations.
 
-const Walk = @This();
 const std = @import("std");
+
+pub const Decl = @import("Decl.zig");
+
+const Walk = @This();
 const Ast = std.zig.Ast;
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -21,8 +24,6 @@ pub fn init(allocator: Allocator, io_arg: Io) void {
 }
 
 const Oom = error{OutOfMemory};
-
-pub const Decl = @import("Decl.zig");
 
 // Each `File` is allocated on its own so that a `*File` and the `*Ast` it
 // holds stay valid when another file is added. Loading an import while a
@@ -767,19 +768,6 @@ fn structDecl(
 
         else => unreachable,
     };
-}
-
-fn comptimeDecl(
-    w: *Walk,
-    scope: *Scope,
-    parent_decl: Decl.Index,
-    full: Ast.full.VarDecl,
-) Oom!void {
-    try w.expr(scope, parent_decl, full.ast.type_node);
-    try w.maybeExpr(scope, parent_decl, full.ast.align_node);
-    try w.maybeExpr(scope, parent_decl, full.ast.addrspace_node);
-    try w.maybeExpr(scope, parent_decl, full.ast.section_node);
-    try w.expr(scope, parent_decl, full.ast.init_node);
 }
 
 fn globalVarDecl(

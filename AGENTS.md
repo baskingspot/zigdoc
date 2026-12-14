@@ -27,7 +27,8 @@ zigdoc <module>.<symbol>
 ## Verification
 
 - Run `zig build test` after code changes; it also checks formatting.
-- Use `zig build fmt` when only a formatting check is needed.
+- Format with `ziglint fmt` and lint with `ziglint`. `just fmt` and `just lint` run both.
+- Use `zig build fmt` when only the compiler's own formatting check is needed.
 - Run `zig build reference` when CLI usage or help text changes. The step rewrites `docs/content/reference.md`, the guide's command reference page.
 
 ## Zig Style

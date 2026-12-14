@@ -3,10 +3,11 @@
 //! configuration the compiler wrote, and checks the modules it finds.
 
 const std = @import("std");
+const print = std.debug.print;
+const Io = std.Io;
+
 const build_configuration = @import("build_configuration.zig");
 const test_project = @import("test_project.zig");
-const Io = std.Io;
-const print = std.debug.print;
 
 const TestError = error{TestFailed};
 

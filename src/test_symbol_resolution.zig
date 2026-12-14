@@ -1,8 +1,9 @@
 const std = @import("std");
-const Walk = @import("Walk.zig");
-const Decl = @import("Decl.zig");
 const Allocator = std.mem.Allocator;
 const testing = std.testing;
+
+const Decl = @import("Decl.zig");
+const Walk = @import("Walk.zig");
 
 /// The walk keeps every allocation for the life of a run, so a test gives it
 /// an arena of its own and lets one `deinit` do the teardown.

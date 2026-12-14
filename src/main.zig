@@ -1,9 +1,11 @@
 const std = @import("std");
-const Walk = @import("Walk.zig");
-const build_configuration = @import("build_configuration.zig");
-const Allocator = std.mem.Allocator;
-const Io = std.Io;
 const print = std.debug.print;
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+
+const build_configuration = @import("build_configuration.zig");
+const Walk = @import("Walk.zig");
+
 const log = std.log.scoped(.zigdoc);
 
 // The walk logs every std-lib import at `debug`, and an executable's default
