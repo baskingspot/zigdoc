@@ -169,7 +169,7 @@ const output = try writer.toOwnedSlice();
 
 ## House conventions
 
-`nix develop` provides the toolchain and the site tools, and the justfile is the command interface: `just test`, `just lint`, `just doc`, and `just ci`. `just ci` also builds the Nix package in the sandbox, so run `just zon2nix` after a dependency bump.
+Direnv loads the dev shell from `.envrc`, which provides the toolchain and the site tools. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test`, `just lint`, `just doc`, and `just ci`. `just ci` also builds the Nix package in the sandbox, so run `just zon2nix` after a dependency bump.
 
 The guide is `docs/content/_index.md`, served at baskingspot.dev/zigdoc/. `docs/content/reference.md` is generated from `zigdoc --help` by `zig build reference`, which `just doc` runs first. Do not edit the generated page.
 
