@@ -1,15 +1,15 @@
 //! Find and annotate identifiers with links to their declarations.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const Io = std.Io;
+const log = std.log;
+const Allocator = std.mem.Allocator;
+const Ast = std.zig.Ast;
 
 pub const Decl = @import("Decl.zig");
 
 const Walk = @This();
-const Ast = std.zig.Ast;
-const Allocator = std.mem.Allocator;
-const Io = std.Io;
-const assert = std.debug.assert;
-const log = std.log;
 var gpa: Allocator = undefined;
 var io: Io = undefined;
 
@@ -361,7 +361,7 @@ pub const File = struct {
                 const file_path = std.zig.string_literal.parseAlloc(gpa, str_bytes) catch @panic("OOM");
                 defer gpa.free(file_path);
                 if (modules.get(file_path)) |imported_file_index| {
-                    return Category.makeAlias(File.Index.findRootDecl(imported_file_index), node);
+                    return .makeAlias(File.Index.findRootDecl(imported_file_index), node);
                 }
 
                 // A module imports the standard library by the name `std`,
@@ -369,7 +369,7 @@ pub const File = struct {
                 // compiler's own tree, the way a `std.` lookup does.
                 if (std.mem.eql(u8, file_path, "std")) {
                     if (addStdRoot()) |imported_file_index| {
-                        return Category.makeAlias(File.Index.findRootDecl(imported_file_index), node);
+                        return .makeAlias(File.Index.findRootDecl(imported_file_index), node);
                     }
                 }
 
@@ -397,7 +397,7 @@ pub const File = struct {
                     base_path, file_path, resolved_path,
                 });
                 if (files.getIndex(resolved_path)) |imported_file_index| {
-                    return Category.makeAlias(
+                    return .makeAlias(
                         File.Index.findRootDecl(@fromBackingInt(@intCast(imported_file_index))),
                         node,
                     );
@@ -428,10 +428,10 @@ pub const File = struct {
                     gpa.free(import_content);
                     return .{ .global_const = node };
                 };
-                return Category.makeAlias(File.Index.findRootDecl(imported_file_index), node);
+                return .makeAlias(File.Index.findRootDecl(imported_file_index), node);
             } else if (std.mem.eql(u8, builtin_name, "@This")) {
                 if (file_index.get().node_decls.get(node)) |decl_index| {
-                    return Category.makeAlias(decl_index, node);
+                    return .makeAlias(decl_index, node);
                 } else {
                     log.warn("@This() is missing link to Decl.Index", .{});
                 }
@@ -616,7 +616,7 @@ fn parse(file_name: []const u8, source: []u8) Oom!Ast {
         break :s source[0 .. source.len - 1 :0];
     };
 
-    var ast = try Ast.parse(gpa, adjusted_source, .{});
+    var ast: Ast = try .parse(gpa, adjusted_source, .{});
     if (ast.errors.len > 0) {
         defer ast.deinit(gpa);
 

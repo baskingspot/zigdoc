@@ -1,10 +1,10 @@
 const std = @import("std");
+const Allocator = std.mem.Allocator;
+const Ast = std.zig.Ast;
 
 const Walk = @import("Walk.zig");
 
 const Decl = @This();
-const Ast = std.zig.Ast;
-const Allocator = std.mem.Allocator;
 var gpa: Allocator = undefined;
 
 pub fn init(allocator: Allocator) void {
