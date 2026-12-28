@@ -75,14 +75,14 @@ fn addWrittenModule(
     const generated = b.createModule(.{
         .root_source_file = root,
         .target = b.graph.host,
-        .optimize = .Debug,
+        .optimize = .debug,
     });
     const exe = b.addExecutable(.{
         .name = exe_name,
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/main.zig"),
             .target = b.graph.host,
-            .optimize = .Debug,
+            .optimize = .debug,
             .imports = &.{.{ .name = import_name, .module = generated }},
         }),
     });
@@ -101,7 +101,7 @@ fn addOptionsModule(b: *std.Build, import_name: []const u8) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/main.zig"),
             .target = b.graph.host,
-            .optimize = .Debug,
+            .optimize = .debug,
             .imports = &.{.{ .name = import_name, .module = generated }},
         }),
     });
@@ -116,7 +116,7 @@ fn addRunModule(b: *std.Build, name: []const u8) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("gen/gen.zig"),
             .target = b.graph.host,
-            .optimize = .Debug,
+            .optimize = .debug,
         }),
     });
     const run = b.addRunArtifact(generator);
@@ -124,14 +124,14 @@ fn addRunModule(b: *std.Build, name: []const u8) void {
     const generated = b.createModule(.{
         .root_source_file = root,
         .target = b.graph.host,
-        .optimize = .Debug,
+        .optimize = .debug,
     });
     const exe = b.addExecutable(.{
         .name = "run_written",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/main.zig"),
             .target = b.graph.host,
-            .optimize = .Debug,
+            .optimize = .debug,
             .imports = &.{.{ .name = name, .module = generated }},
         }),
     });
