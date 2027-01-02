@@ -5,8 +5,8 @@
 const std = @import("std");
 const print = std.debug.print;
 const Io = std.Io;
-
 const build_options = @import("build_options");
+
 const test_project = @import("test_project.zig");
 
 const TestError = error{TestFailed};
