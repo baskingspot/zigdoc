@@ -10,10 +10,20 @@ default:
 test:
     zig build test --summary all
 
-[doc("Build the Nix package in the sandbox with no network, and run it. A stale package-set hash fails here")]
+[doc("Build the Nix package in the sandbox with no network, check that --version matches build.zig.zon, and run it. A stale package-set hash fails here")]
 [group("test")]
 package:
+    #!/usr/bin/env bash
+    set -euo pipefail
     nix build .#zigdoc --print-build-logs
+    version=$(sed -n 's/^[[:space:]]*\.version = "\([^"]*\)".*/\1/p' build.zig.zon)
+    test -n "${version}" || { echo "package: no .version line in build.zig.zon" >&2; exit 1; }
+    expected="zigdoc ${version}"
+    actual=$(./result/bin/zigdoc --version)
+    if [ "${actual}" != "${expected}" ]; then
+        echo "package: zigdoc --version printed '${actual}', expected '${expected}'" >&2
+        exit 1
+    fi
     PATH="$(dirname "$(command -v zig)"):$PATH" ./result/bin/zigdoc std.ArrayList > /dev/null
 
 [doc("Print the Nix package-set hash after a dependency bump. Cold-fetches every dependency with `--fetch=all` and hashes the result; put the value in nix/package.nix")]
@@ -51,10 +61,17 @@ fmt:
     oxfmt README.md AGENTS.md .github scripts
     just --fmt
 
-[doc("Build one release target into the prefix DIR, so the program lands in DIR/bin. The shared release workflow bundles it: the archive name and layout are the org's, not this repo's")]
+[doc("Build one release target into the prefix DIR, so the program lands in DIR/bin. A tag checkout passes GITHUB_REF_NAME as the version. The shared release workflow bundles it: the archive name and layout are the org's, not this repo's")]
 [group("release")]
 release-build TARGET DIR:
-    zig build -Doptimize=ReleaseFast -Dstrip -Dtarget={{ TARGET }} --prefix {{ DIR }}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    args=(-Doptimize=ReleaseFast -Dstrip -Dtarget={{ TARGET }})
+    if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
+        tag=${GITHUB_REF_NAME:?GITHUB_REF_NAME is required for a tag build}
+        args+=(-Dversion="${tag#v}")
+    fi
+    zig build "${args[@]}" --prefix {{ DIR }}
 
 [doc("Tag a release and push the tag, which starts the release workflow. Checks first: a clean tree on main, level with origin")]
 [group("release")]

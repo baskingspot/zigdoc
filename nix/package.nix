@@ -34,6 +34,7 @@ zigPackage {
   };
   zig = zig_0_17;
   inherit packageSet;
+  passVersion = true;
   meta = {
     description = "A command-line tool to view documentation for Zig standard library symbols";
     homepage = "https://github.com/baskingspot/zigdoc";

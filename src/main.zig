@@ -3,10 +3,13 @@ const print = std.debug.print;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 
+const build_options = @import("build_options");
 const build_configuration = @import("build_configuration.zig");
 const Walk = @import("Walk.zig");
 
 const log = std.log.scoped(.zigdoc);
+
+pub const version = build_options.version;
 
 // The walk logs every std-lib import at `debug`, and an executable's default
 // level is `debug`, so a plain run printed thousands of lines to stderr before
@@ -42,6 +45,11 @@ pub fn main(init: std.process.Init) !void {
 
     if (std.mem.eql(u8, symbol.?, "--help") or std.mem.eql(u8, symbol.?, "-h")) {
         try printUsage(io);
+        return;
+    }
+
+    if (std.mem.eql(u8, symbol.?, "--version") or std.mem.eql(u8, symbol.?, "-v")) {
+        try printVersion(io);
         return;
     }
 
@@ -111,12 +119,20 @@ fn printUsage(io: Io) !void {
         \\
         \\Options:
         \\  -h, --help        Show this help message
+        \\  -v, --version     Show version
         \\  --dump-imports    Dump module imports from build.zig as JSON
         \\
         \\Commands:
         \\  @init             Initialize a new Zig project with AGENTS.md
         \\
     );
+    try stdout_writer.flush();
+}
+
+fn printVersion(io: Io) !void {
+    var stdout_buf: [256]u8 = undefined;
+    var stdout_writer = Io.File.stdout().writer(io, &stdout_buf);
+    try stdout_writer.interface.writeAll("zigdoc " ++ version ++ "\n");
     try stdout_writer.flush();
 }
 
@@ -297,27 +313,27 @@ fn processBuildZig(io: Io, arena: *std.heap.ArenaAllocator) !void {
 /// Reads the modules a project's build declares, by whichever mechanism the
 /// compiler on PATH provides.
 fn collectProjectModules(io: Io, arena: *std.heap.ArenaAllocator) !build_configuration.Project {
-    const version = try getZigVersion(io, arena);
-    if (version.major != 0) return error.UnsupportedZigVersion;
+    const zig_version = try getZigVersion(io, arena);
+    if (zig_version.major != 0) return error.UnsupportedZigVersion;
 
     // 0.17 split the build script from the build system and removed
     // `--build-runner` with it. What replaces it is the serialized
     // configuration: the compiler writes it, and `std.Build.Configuration`
     // reads it, for tools exactly like this one.
-    if (version.minor >= 17) return build_configuration.collect(io, arena, .{});
-    if (version.minor < 14) return error.UnsupportedZigVersion;
+    if (zig_version.minor >= 17) return build_configuration.collect(io, arena, .{});
+    if (zig_version.minor < 14) return error.UnsupportedZigVersion;
 
-    return .{ .modules = try collectBuildRunnerModules(io, arena, version), .pending = &.{} };
+    return .{ .modules = try collectBuildRunnerModules(io, arena, zig_version), .pending = &.{} };
 }
 
 fn collectBuildRunnerModules(
     io: Io,
     arena: *std.heap.ArenaAllocator,
-    version: std.SemanticVersion,
+    zig_version: std.SemanticVersion,
 ) ![]const ProjectModule {
     const allocator = arena.allocator();
 
-    const runner_src = switch (version.minor) {
+    const runner_src = switch (zig_version.minor) {
         14 => build_runner_0_14,
         15 => build_runner_0_15,
         16 => build_runner_0_16,
@@ -382,9 +398,9 @@ fn parseBuildRunnerOutput(allocator: Allocator, output: []const u8) ![]const Pro
 }
 
 fn getStdDir(io: Io, arena: *std.heap.ArenaAllocator) ![]const u8 {
-    const version = try getZigVersion(io, arena);
+    const zig_version = try getZigVersion(io, arena);
 
-    const is_pre_0_15 = version.order(.{ .major = 0, .minor = 15, .patch = 0 }) == .lt;
+    const is_pre_0_15 = zig_version.order(.{ .major = 0, .minor = 15, .patch = 0 }) == .lt;
 
     const result = try std.process.run(arena.allocator(), io, .{
         .argv = &[_][]const u8{ "zig", "env" },

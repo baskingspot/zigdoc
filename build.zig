@@ -4,19 +4,26 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    const version = getVersion(b);
+
     // `-Dstrip`: no debug info, as the release workflow ships it. It also makes
     // the Mach-O build reproducible: the debug map carries each object file's
     // mtime, and the linker writes it into the binary.
     const strip = b.option(bool, "strip", "Omit debug info (the release build)");
 
+    const exe_mod = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = strip,
+    });
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", version);
+    exe_mod.addOptions("build_options", options);
+
     const exe = b.addExecutable(.{
         .name = "zigdoc",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .strip = strip,
-        }),
+        .root_module = exe_mod,
     });
 
     b.installArtifact(exe);
@@ -51,12 +58,14 @@ pub fn build(b: *std.Build) void {
     run_cmd.step.dependOn(b.getInstallStep());
     run_cmd.addPassthruArgs();
 
+    const test_mod = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    test_mod.addOptions("build_options", options);
     const exe_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
+        .root_module = test_mod,
     });
 
     const run_exe_tests = b.addRunArtifact(exe_tests);
@@ -79,13 +88,15 @@ pub fn build(b: *std.Build) void {
     run_collect_test.setCwd(b.path("."));
     test_step.dependOn(&run_collect_test.step);
 
+    const cli_test_mod = b.createModule(.{
+        .root_source_file = b.path("src/test_cli.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    cli_test_mod.addOptions("build_options", options);
     const cli_test = b.addExecutable(.{
         .name = "test_cli",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/test_cli.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
+        .root_module = cli_test_mod,
     });
     const run_cli_test = b.addRunArtifact(cli_test);
     run_cli_test.setCwd(b.path("."));
@@ -99,4 +110,38 @@ pub fn build(b: *std.Build) void {
     });
     fmt_step.dependOn(&fmt_check.step);
     test_step.dependOn(fmt_step);
+}
+
+fn getVersion(b: *std.Build) []const u8 {
+    // A Nix build has no `.git`, so the package passes the version it read
+    // from build.zig.zon. Everything else asks git for the described tag.
+    if (b.option(
+        []const u8,
+        "version",
+        "The version to report; defaults to `git describe`",
+    )) |version| {
+        return version;
+    }
+
+    const git_describe = switch (b.runFallible(
+        &.{ "git", "describe", "--match", "v*.*.*", "--tags" },
+        .{ .stderr_behavior = .ignore },
+    )) {
+        .success => |stdout| stdout,
+        else => return "unknown",
+    };
+    const trimmed = std.mem.trim(u8, git_describe, " \n\r");
+    const without_v = if (trimmed.len > 0 and trimmed[0] == 'v') trimmed[1..] else trimmed;
+
+    if (std.mem.findScalar(u8, without_v, '-')) |dash_idx| {
+        const tag_part = without_v[0..dash_idx];
+        const rest = without_v[dash_idx + 1 ..];
+        if (std.mem.findScalar(u8, rest, '-')) |second_dash| {
+            const count = rest[0..second_dash];
+            const hash = rest[second_dash + 1 ..];
+            const hash_without_g = if (hash.len > 0 and hash[0] == 'g') hash[1..] else hash;
+            return b.fmt("{s}-{s}+{s}", .{ tag_part, count, hash_without_g });
+        }
+    }
+    return without_v;
 }

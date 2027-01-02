@@ -6,6 +6,7 @@ const std = @import("std");
 const print = std.debug.print;
 const Io = std.Io;
 
+const build_options = @import("build_options");
 const test_project = @import("test_project.zig");
 
 const TestError = error{TestFailed};
@@ -37,6 +38,30 @@ pub fn main(init: std.process.Init) !void {
     defer test_project.remove(io, project_path);
 
     try init.environ_map.put("ZIG_LOCAL_CACHE_DIR", cache_path);
+
+    const version = std.process.run(arena.allocator(), io, .{
+        .argv = &.{ zigdoc_path, "--version" },
+        .cwd = .{ .path = project_path },
+        .environ_map = init.environ_map,
+    }) catch |err| {
+        print(
+            "test_cli: could not run {s} --version in {s} from {s}: {t}\n",
+            .{ zigdoc_path, project_path, cwd, err },
+        );
+        return err;
+    };
+    if (!exitedSuccessfully(version.term)) {
+        print(
+            "test_cli: zigdoc --version failed\nstdout:\n{s}\nstderr:\n{s}\n",
+            .{ version.stdout, version.stderr },
+        );
+        return error.TestFailed;
+    }
+    try expect(
+        std.mem.eql(u8, version.stdout, "zigdoc " ++ build_options.version ++ "\n"),
+        "--version printed {s}",
+        .{version.stdout},
+    );
 
     // The dump and a symbol lookup must see the same modules.
     const dump = std.process.run(arena.allocator(), io, .{

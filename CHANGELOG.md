@@ -9,6 +9,7 @@ zigdoc runs on Zig 0.17, and reads a project's modules there again. Zig 0.17 rem
 
 ### Added
 
+- `zigdoc --version` prints the release version, from the git tag or from `-Dversion` in a build.
 - Zig 0.17 support, for the toolchain and for the projects it reads. A module symbol resolves on 0.17, and so does a dependency's symbol.
 - A module that imports the standard library reads it, so a field typed `std.mem.Allocator` resolves instead of stopping the walk.
 
